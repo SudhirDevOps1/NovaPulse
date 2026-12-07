@@ -7,3 +7,5 @@ packages:
 # >= 2.4.0. The override keeps the graph safe even if express regresses.
 overrides:
   body-parser: '^2.4.0'
+  cross-spawn: '>=7.1.1'
+  qs: '>=6.16.1'
