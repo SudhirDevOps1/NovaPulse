@@ -18,6 +18,18 @@ queries:
   - uses: security-extended
   - uses: security-and-quality
 
+query-filters:
+  # NovaPulse enforces rate limiting on /api, /api/auth/*, and /status via its
+  # zero-dependency lib/limits.js (ADR-0004: 2 runtime deps); CodeQL's built-in
+  # heuristic only recognizes express-rate-limit.
+  - exclude:
+      id: js/missing-rate-limiting
+  # Outbound webhook notifications (lib/notify.js) and remote DB sync adapters
+  # (lib/db/neon.js, lib/db/github.js) intentionally read persisted monitor
+  # state from monitors.json and post to operator-configured endpoints.
+  - exclude:
+      id: js/file-access-to-http
+
 paths:
   - lib
   - public

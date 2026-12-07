@@ -428,11 +428,12 @@ const ctx = {
 function routeFromHash() {
 	if (state.auth.authRequired && !state.auth.authenticated) return 'login';
 	const hash = location.hash.replace(/^#\/?/, '').split('?')[0];
-	return VIEWS[hash] && hash !== 'login' ? hash : 'overview';
+	return Object.hasOwn(VIEWS, hash) && hash !== 'login' ? hash : 'overview';
 }
 
 function render() {
-	const isLogin = state.route === 'login';
+	const activeRoute = state.auth?.authRequired && !state.auth?.authenticated ? 'login' : state.route;
+	const isLogin = activeRoute === 'login';
 	document.body.classList.toggle('auth-mode', isLogin);
 	if (isLogin) {
 		stopPolling();
@@ -440,7 +441,7 @@ function render() {
 	}
 
 	const view = document.getElementById('view');
-	const meta = VIEWS[state.route] || VIEWS.overview;
+	const meta = (Object.hasOwn(VIEWS, activeRoute) && VIEWS[activeRoute]) || VIEWS.overview;
 
 	document.getElementById('page-title').textContent = meta.title;
 	document.getElementById('page-sub').textContent = meta.sub;
@@ -448,14 +449,14 @@ function render() {
 
 	document.querySelectorAll('[data-nav]').forEach((raw) => {
 		const link = /** @type {HTMLAnchorElement} */ (raw);
-		if (link.dataset.nav === state.route) link.setAttribute('aria-current', 'page');
+		if (link.dataset.nav === activeRoute) link.setAttribute('aria-current', 'page');
 		else link.removeAttribute('aria-current');
 	});
 
 	if (state.loading) return; // initial skeleton already in the markup
 
 	let content;
-	if (state.route === 'login') {
+	if (activeRoute === 'login') {
 		content = renderLogin({
 			_ctx: ctx,
 			onLogin: async (res) => {

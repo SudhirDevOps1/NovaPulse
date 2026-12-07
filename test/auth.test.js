@@ -53,6 +53,11 @@ test('lib/auth helpers verify credentials and tokens accurately', () => {
 	assert.equal(auth.verifySessionToken('bad.token'), null);
 	assert.equal(auth.verifySessionToken(''), null);
 	assert.equal(auth.verifySessionToken(token.slice(0, -5) + 'xxxxx'), null);
+
+	// Prototype-pollution cookie keys are ignored without affecting valid session cookies
+	const parsed = auth.parseCookies(`__proto__=polluted; constructor=bad; np_session=${encodeURIComponent(token)}`);
+	assert.equal(({}).polluted, undefined);
+	assert.equal(parsed.np_session, token);
 });
 
 test('public endpoints are accessible without credentials even when auth is active', async () => {
