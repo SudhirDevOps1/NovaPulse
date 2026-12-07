@@ -13,6 +13,25 @@
 <!-- release-please-block -->
 <!-- release-please-unblock -->
 
+## [2026.3.0](https://github.com/SudhirDevOps1/NovaPulse/compare/v2026.2.0...v2026.3.0) (2026-12-07)
+
+
+### ✨ Features
+
+* **security:** fix Render map, harden privacy, and sync docs ([#67](https://github.com/SudhirDevOps1/NovaPulse/issues/67)) ([53c8d4c](https://github.com/SudhirDevOps1/NovaPulse/commit/53c8d4c9fc9e2027a6b57f601fd9b42b1b6b7f09))
+* **ui:** polish motion, SSE performance, tag filters, and bulk actions ([#64](https://github.com/SudhirDevOps1/NovaPulse/issues/64)) ([b111f20](https://github.com/SudhirDevOps1/NovaPulse/commit/b111f207aaaaf99dc7e1b0a73665223ea7396156))
+
+
+### 🐛 Bug Fixes
+
+* **ci:** prune prior github-pages artifacts before upload ([#66](https://github.com/SudhirDevOps1/NovaPulse/issues/66)) ([4f969ec](https://github.com/SudhirDevOps1/NovaPulse/commit/4f969ec4deadab67b09347a2f6925a48ba93dd88))
+* **security:** resolve CodeQL prototype-injection and route-guard alerts ([#68](https://github.com/SudhirDevOps1/NovaPulse/issues/68)) ([00290bc](https://github.com/SudhirDevOps1/NovaPulse/commit/00290bce9e7c391b892442b63ac75c9ca191ffea))
+
+
+### 🔒 Security
+
+* **deps:** override cross-spawn and qs to patched versions ([#69](https://github.com/SudhirDevOps1/NovaPulse/issues/69)) ([dd3b7c2](https://github.com/SudhirDevOps1/NovaPulse/commit/dd3b7c2a844c6b22ba6db5b3b7c7e3a57b3067ed))
+
 ## [2026.2.0](https://github.com/SudhirDevOps1/NovaPulse/compare/v2026.1.4...v2026.2.0) (2026-11-20)
 
 
