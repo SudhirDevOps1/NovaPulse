@@ -28,16 +28,15 @@ ntfy / a generic webhook. Two runtime dependencies: `express@^5.2.1`,
 | # | asset | threat | surface | control |
 | --- | --- | --- | --- | --- |
 | A1 | alert-channel credentials (`TELEGRAM_BOT_TOKEN`, `WEBHOOK_URL`, `NTFY_TOKEN`…) | leak via source, logs, error output | env + logger | no inline fallbacks (§3.1), no secret is ever passed to `logger.*` (§3.7) |
-| A2 | monitor `headers` (users put `Authorization: Bearer …` there) | leak via API/export/log | `data/monitors.json`, `/api/*` | **accepted risk, no auth** — see §7.1 |
-| A3 | the state file (fleet topology, uptime, incidents) | tamper / wipe / read | `POST/PATCH/DELETE /api/*`, file system | atomic writes (§3.9), no auth → see §7.1 |
-| A4 | the host / internal network | **SSRF**: server is told to fetch arbitrary URLs | `POST /api/monitors` → immediate `checkNow` | scheme allowlist only (§3.5) — see §7.2 |
-| A5 | the operator's browser (dashboard) | XSS → session-less but state-destroying action | reflected user content: monitor names, URLs, tags, error strings | escaping (§3.6), strict CSP (§3.3) |
-| A6 | the public status page visitor | clickjacking, injection, data exposure | `/status`, `/api/public/status`, `/api/badge/:id.svg` | headers + projection allowlist (§3.8) |
+| A2 | monitor `headers` (users put `Authorization: Bearer …` there) | leak via API/export/log | `data/monitors.json`, `/api/*` | stripped from `publicMonitor()`, `requireAuth` when `ADMIN_PASSWORD` is set |
+| A3 | the state file (fleet topology, uptime, incidents) | tamper / wipe / read | `POST/PATCH/DELETE /api/*`, file system | atomic writes (§3.9), `requireAuth` (`np_session` / Bearer) + `/api/health` & `/api/feed.xml` & `/api/badge/:id.svg` fail-closed gating |
+| A4 | the host / internal network | **SSRF**: server is told to fetch arbitrary URLs | `POST /api/monitors` → immediate `checkNow` | scheme allowlist + DNS pre-resolution & socket IP pinning (`lib/probe.js`) |
+| A5 | the operator's browser (dashboard) | XSS → session-less or authenticated state-destroying action | reflected user content: monitor names, URLs, tags, error strings | escaping (§3.6), strict CSP (§3.3) |
+| A6 | the public status page visitor | clickjacking, injection, data exposure | `/status`, `/api/public/status`, `/api/badge/:id.svg` | headers + projection allowlist (§3.8), internal incident notes stripped |
 | A7 | the supply chain | compromised dependency | `pnpm-lock.yaml`, dev tooling | 2 runtime deps, Dependabot, `npm audit` gate (§3.10) |
-| A8 | availability of the API | brute force / burst | all `/api` routes | fixed-window rate limit (§3.4) |
+| A8 | availability of the API | brute force / burst | all `/api` routes | fixed-window rate limit (§3.4) + ALTCHA PoW on login |
 
-Trust boundaries: **the network port is the trust boundary.** There is no
-second boundary inside it — no user, no role, no session (§7.1).
+Trust boundaries: **When `ADMIN_PASSWORD` is set, `lib/auth.js` (`np_session` HttpOnly `SameSite=Lax` cookie or Bearer token) enforces authentication on all management routes, full `/api/health` diagnostics, `/api/stream`, and (when `statusPage.enabled` is false) `/api/feed.xml` & `/api/badge/:id.svg`. When `ADMIN_PASSWORD` is unset, the network port is the trust boundary (open local mode).**
 
 ---
 
@@ -85,7 +84,7 @@ Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'self'
 X-Content-Type-Options: nosniff          X-Frame-Options: DENY
 Referrer-Policy: no-referrer             Permissions-Policy: camera=(), microphone=(), geolocation=()
 Cross-Origin-Opener-Policy: same-origin  X-DNS-Prefetch-Control: off
-Cross-Origin-Embedder-Policy: require-corp
+Cross-Origin-Embedder-Policy: credentialless
 Cross-Origin-Resource-Policy: same-origin  ← badges answer cross-origin (embeddable)
 Strict-Transport-Security: max-age=31536000; includeSubDomains     ← only when req.secure
 X-Powered-By: disabled                   X-Request-Id: <8-char uuid per request>

@@ -304,10 +304,19 @@ function chip(label, value) {
 	return h('span', { class: 'chip stat-chip' }, [h('span', { class: 'chip-label', text: label }), h('b', { text: value })]);
 }
 
-function incidentRow(incident, { withName = true } = {}) {
+function incidentRow(incident, { withName = true, ctx = null } = {}) {
 	const mainNodes = [
-		h('b', { text: withName ? incident.name : incident.reason || '—' }),
+		h('div', { class: 'name-title-row' }, [
+			h('b', { text: withName ? incident.name : incident.reason || '—' }),
+			incident.acknowledgedAt
+				? h('span', {
+						class: 'chip chip-sm text-xs',
+						text: `acked${incident.acknowledgedBy ? ` · ${incident.acknowledgedBy}` : ''}`,
+					})
+				: null,
+		]),
 		h('span', { text: withName ? incident.reason || '' : incident.name }),
+		incident.note ? h('div', { class: 'incident-note-box', text: incident.note }) : null,
 	];
 	if (incident.responseSnippet) {
 		mainNodes.push(
@@ -338,33 +347,119 @@ function incidentRow(incident, { withName = true } = {}) {
 		h('div', { class: 'list-end' }, [
 			h('div', { text: fmt.relative(incident.at) }),
 			h('div', { text: fmt.time(incident.at) }),
+			ctx && !ctx.readOnly && incident.id
+				? h('div', { class: 'bulk-bar-actions' }, [
+						h('button', {
+							class: 'btn btn-xs btn-outline',
+							type: 'button',
+							text: incident.acknowledgedAt ? 'Unack' : 'Ack',
+							onclick: async () => {
+								try {
+									await api.updateIncident(incident.id, { acknowledged: !incident.acknowledgedAt });
+									toast(incident.acknowledgedAt ? 'Acknowledgement cleared' : 'Incident acknowledged', {
+										type: 'success',
+									});
+									await ctx.refresh({ silent: true });
+								} catch (err) {
+									toast('Update failed', { type: 'error', description: err.message });
+								}
+							},
+						}),
+						h('button', {
+							class: 'btn btn-xs btn-ghost',
+							type: 'button',
+							text: incident.note ? 'Edit note' : 'Note',
+							onclick: () => {
+								const noteInput = h('textarea', {
+									class: 'input textarea',
+									rows: '3',
+									placeholder: 'Root cause, ticket link, or mitigation note…',
+									text: incident.note || '',
+								});
+								const saveBtn = h('button', { class: 'btn btn-primary', type: 'button', text: 'Save note' });
+								const cancelBtn = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+								const modal = openModal({
+									title: `Incident note · ${incident.name}`,
+									body: h('div', { class: 'field' }, [
+										h('span', { text: 'Operator note (internal only)' }),
+										noteInput,
+									]),
+									footer: [cancelBtn, saveBtn],
+								});
+								cancelBtn.addEventListener('click', modal.close);
+								saveBtn.addEventListener('click', async () => {
+									saveBtn.disabled = true;
+									try {
+										await api.updateIncident(incident.id, { note: noteInput.value });
+										toast('Incident note saved', { type: 'success' });
+										modal.close();
+										await ctx.refresh({ silent: true });
+									} catch (err) {
+										toast('Save failed', { type: 'error', description: err.message });
+									} finally {
+										saveBtn.disabled = false;
+									}
+								});
+							},
+						}),
+					])
+				: null,
 		]),
 	]);
 }
 
 /* ---------------- incidents ---------------- */
 
+let incidentQuery = '';
+
 export function renderIncidents({ incidents, ctx }) {
 	const filter = ctx.state.incidentFilter || 'all';
-	const filtered = filter === 'all' ? incidents : incidents.filter((i) => i.type === filter);
+	const needle = incidentQuery.trim().toLowerCase();
+	const filtered = incidents.filter((i) => {
+		if (filter === 'down' && i.type !== 'down') return false;
+		if (filter === 'up' && i.type !== 'up') return false;
+		if (filter === 'unacked' && (i.type !== 'down' || i.acknowledgedAt)) return false;
+		if (!needle) return true;
+		return (
+			(i.name && i.name.toLowerCase().includes(needle)) ||
+			(i.reason && i.reason.toLowerCase().includes(needle)) ||
+			(i.note && i.note.toLowerCase().includes(needle))
+		);
+	});
+
+	const searchInput = h('input', {
+		class: 'input',
+		type: 'search',
+		placeholder: 'Search incidents or notes…',
+		value: incidentQuery,
+		'aria-label': 'Search incidents',
+		oninput: (event) => {
+			incidentQuery = event.target.value;
+			ctx.render();
+		},
+	});
 
 	const chips = h(
 		'div',
 		{ class: 'toolbar', role: 'group', 'aria-label': 'Filter incidents' },
 		[
-			['all', 'All', incidents.length],
-			['down', 'Downtime', incidents.filter((i) => i.type === 'down').length],
-			['up', 'Recoveries', incidents.filter((i) => i.type === 'up').length],
-		].map(([value, label, count]) =>
-			h('button', {
-				class: 'chip',
-				'aria-pressed': String(filter === value),
-				text: `${label} (${count})`,
-				onclick: () => {
-					ctx.setIncidentFilter(value);
-				},
-			}),
-		),
+			h('div', { class: 'search' }, [iconEl('search'), searchInput]),
+			...[
+				['all', 'All', incidents.length],
+				['down', 'Downtime', incidents.filter((i) => i.type === 'down').length],
+				['up', 'Recoveries', incidents.filter((i) => i.type === 'up').length],
+				['unacked', 'Unacked', incidents.filter((i) => i.type === 'down' && !i.acknowledgedAt).length],
+			].map(([value, label, count]) =>
+				h('button', {
+					class: 'chip',
+					'aria-pressed': String(filter === value),
+					text: `${label} (${count})`,
+					onclick: () => {
+						ctx.setIncidentFilter(value);
+					},
+				}),
+			),
+		],
 	);
 
 	if (!filtered.length) {
@@ -403,7 +498,7 @@ export function renderIncidents({ incidents, ctx }) {
 	]);
 	for (const [day, items] of groups) {
 		list.append(h('div', { class: 'timeline-day', text: `${day} · ${items.length}` }));
-		for (const incident of items) list.append(incidentRow(incident));
+		for (const incident of items) list.append(incidentRow(incident, { ctx }));
 	}
 
 	return h('div', {}, [chips, list]);
@@ -628,6 +723,46 @@ export function buildMonitorBody(monitor, ctx) {
 
 	// NB: never reuse the id="drawer-root" class here — that class is the
 	// fixed full-screen overlay container (position:fixed; inset:0).
+	const inMaint = Boolean(monitor.maintenanceUntil && Date.now() < Date.parse(monitor.maintenanceUntil));
+	const setMaint = async (minutes) => {
+		try {
+			const maintenanceUntil = minutes ? new Date(Date.now() + minutes * 60_000).toISOString() : null;
+			const updated = await api.updateMonitor(monitor.id, { maintenanceUntil });
+			toast(minutes ? `Maintenance active for ${minutes}m` : 'Maintenance ended', { type: 'success' });
+			ctx.onMonitorUpdated?.(updated);
+			await ctx.refresh({ silent: true });
+		} catch (err) {
+			toast('Maintenance update failed', { type: 'error', description: err.message });
+		}
+	};
+
+	const quickBar = !ctx.readOnly
+		? h('div', { class: 'drawer-quick-bar' }, [
+				h('span', { class: 'muted text-xs', text: inMaint ? `Maintenance until ${fmt.time(monitor.maintenanceUntil)}:` : 'Quick actions:' }),
+				inMaint
+					? h('button', { class: 'btn btn-xs btn-outline', type: 'button', text: 'End maintenance', onclick: () => setMaint(0) })
+					: h('div', { class: 'bulk-bar-actions' }, [
+							h('button', { class: 'btn btn-xs btn-outline', type: 'button', text: 'Maint 15m', onclick: () => setMaint(15) }),
+							h('button', { class: 'btn btn-xs btn-outline', type: 'button', text: '1h', onclick: () => setMaint(60) }),
+							h('button', { class: 'btn btn-xs btn-outline', type: 'button', text: '4h', onclick: () => setMaint(240) }),
+						]),
+				h('button', {
+					class: 'btn btn-xs',
+					type: 'button',
+					text: 'Duplicate',
+					onclick: async () => {
+						try {
+							const cloned = await api.cloneMonitor(monitor.id);
+							toast(`Duplicated as "${cloned.name}"`, { type: 'success' });
+							await ctx.refresh({ silent: true });
+						} catch (err) {
+							toast('Duplicate failed', { type: 'error', description: err.message });
+						}
+					},
+				}),
+			])
+		: null;
+
 	return h('div', { class: 'monitor-detail' }, [
 		h('button', { class: 'btn btn-sm drawer-back', type: 'button', onclick: () => {
 				closeActiveOverlay();
@@ -636,6 +771,7 @@ export function buildMonitorBody(monitor, ctx) {
 			h('span', { class: 'drawer-back-arrow', text: '←' }),
 			h('span', { text: 'Back to monitors' }),
 		]),
+		quickBar,
 		monitor.lastCheck?.error && monitor.status === 'down'
 			? h('div', { class: 'banner error incident-diagnosis-box', role: 'alert' }, [
 					iconEl('alert'),
@@ -1442,17 +1578,31 @@ export function renderSettings({ state, ctx, health }) {
 		]),
 	});
 
+	const p = health?.persistence;
 	const aboutCard = sectionCard({
 		title: 'About',
 		hint: health?.mode === 'static' ? 'this build' : 'this instance',
-		body: h('div', { class: 'list' }, [
-			infoRow('Version', health?.version ? `v${health.version}` : '—'),
-			infoRow('Runtime', health?.node || '—'),
-			infoRow('Environment', health?.env || '—'),
-			health?.mode === 'static'
-				? infoRow('Last refresh', health?.now ? fmt.relative(health.now) : '—')
-				: infoRow('Server uptime', health ? fmt.duration(health.uptimeSec * 1000) : '—'),
-			infoRow('Storage', health?.storage || 'data/monitors.json'),
+		body: h('div', { class: 'stack' }, [
+			p?.ephemeralWarning
+				? h('div', { class: 'banner info', role: 'status' }, [
+						iconEl('alert'),
+						h('span', {
+							text: 'Running on ephemeral disk (Render free tier). Connect TURSO_DATABASE_URL or NEON_DATABASE_URL to persist monitors across deploys.',
+						}),
+					])
+				: null,
+			h('div', { class: 'list' }, [
+				infoRow('Version', health?.version ? `v${health.version}` : '—'),
+				infoRow('Runtime', health?.node || '—'),
+				infoRow('Environment', health?.env || '—'),
+				health?.mode === 'static'
+					? infoRow('Last refresh', health?.now ? fmt.relative(health.now) : '—')
+					: infoRow('Server uptime', health ? fmt.duration(health.uptimeSec * 1000) : '—'),
+				infoRow('Storage', health?.storage || p?.file || 'data/monitors.json'),
+				p?.fileBytes !== undefined ? infoRow('Data size', `${(p.fileBytes / 1024).toFixed(1)} KB`) : null,
+				p?.memoryRssMb !== undefined ? infoRow('Memory RSS', `${p.memoryRssMb} MB`) : null,
+				health?.sseClients !== undefined ? infoRow('Live SSE clients', String(health.sseClients)) : null,
+			]),
 		]),
 	});
 

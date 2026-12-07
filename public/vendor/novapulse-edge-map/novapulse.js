@@ -302,9 +302,9 @@
       maxZoom: typeof o.maxZoom === 'number' ? o.maxZoom : 8,
       cluster: o.cluster !== false,
       clusterRadius: typeof o.clusterRadius === 'number' ? o.clusterRadius : 34,
-      live: o.live !== false,
+      live: o.live === true,
       refreshMs: typeof o.refreshMs === 'number' ? o.refreshMs : 5000,
-      jitter: typeof o.jitter === 'number' ? o.jitter : 0.14,
+      jitter: 0,
       showToggle: !!o.showToggle,
       showStats: !!o.showStats,
       showTable: !!o.showTable,
@@ -393,11 +393,16 @@
     var preset = TILES[o.tile] || TILES.osmDark;
     var url = o.tileUrl || preset.url;
 
+    /* Always render a lightweight client-side vector continents + graticule
+       underlay below the tilePane (z-index 150) so geography is visible
+       immediately while tiles stream in, or if external tiles are blocked. */
+    this._buildVectorUnderlay(map);
+
     if (url) {
       /* Only pass keys the preset actually defines. Leaflet's
          _getSubdomain() throws on subdomains:undefined, so a conditional
          build is required rather than an object literal with holes. */
-      var cfg = { attribution: preset.attribution || '' };
+      var cfg = { attribution: preset.attribution || '', crossOrigin: 'anonymous' };
       if (preset.maxZoom) cfg.maxZoom = preset.maxZoom;
       if (preset.subdomains) cfg.subdomains = preset.subdomains;
 
@@ -481,6 +486,61 @@
       }
     }
     return n ? [lat / n, lon / n] : [24, 12];
+  };
+
+  NovaPulseMap.prototype._buildVectorUnderlay = function (map) {
+    try {
+      var pane = map.createPane('nps-underlay');
+      pane.style.zIndex = '150';
+      pane.style.pointerEvents = 'none';
+      var renderer = L.canvas({ pane: 'nps-underlay', padding: 0.5 });
+
+      var gridStyle = {
+        pane: 'nps-underlay',
+        renderer: renderer,
+        interactive: false,
+        color: 'rgba(148, 163, 184, 0.14)',
+        weight: 0.8,
+        dashArray: '3 4'
+      };
+      for (var lon = -150; lon <= 150; lon += 30) {
+        L.polyline([[-75, lon], [80, lon]], gridStyle).addTo(map);
+      }
+      for (var lat = -60; lat <= 60; lat += 30) {
+        L.polyline([[lat, -180], [lat, 180]], gridStyle).addTo(map);
+      }
+
+      var landStyle = {
+        pane: 'nps-underlay',
+        renderer: renderer,
+        interactive: false,
+        color: 'rgba(56, 189, 248, 0.24)',
+        weight: 1,
+        fillColor: 'rgba(30, 41, 59, 0.65)',
+        fillOpacity: 0.75
+      };
+      var continents = [
+        /* North America */
+        [[70, -165], [71, -130], [68, -95], [60, -64], [47, -53], [44, -66], [30, -81], [25, -80], [21, -87], [15, -83], [8, -77], [15, -93], [22, -106], [32, -117], [49, -125], [60, -148], [66, -166]],
+        /* Greenland */
+        [[82, -35], [76, -19], [60, -44], [68, -54], [78, -68]],
+        /* South America */
+        [[11, -74], [10, -62], [5, -52], [-5, -35], [-23, -42], [-35, -57], [-54, -68], [-53, -74], [-38, -73], [-18, -71], [-5, -81], [4, -77]],
+        /* Europe */
+        [[36, -9], [43, -9], [48, -4], [51, 2], [54, 8], [58, 5], [70, 20], [69, 32], [60, 30], [55, 21], [47, 29], [41, 29], [38, 23], [40, 18], [44, 12], [43, 5], [36, -5]],
+        /* Africa */
+        [[35, -6], [37, 10], [32, 25], [31, 32], [12, 44], [11, 51], [-1, 41], [-15, 40], [-34, 25], [-34, 18], [-17, 12], [-5, 12], [5, 2], [5, -8], [15, -17], [27, -13]],
+        /* Asia */
+        [[41, 29], [42, 41], [47, 48], [55, 60], [68, 65], [73, 105], [70, 140], [66, 172], [52, 141], [40, 129], [35, 129], [31, 121], [22, 114], [10, 106], [1, 104], [14, 98], [22, 91], [8, 77], [23, 68], [25, 57], [29, 48], [13, 43], [30, 34], [37, 35]],
+        /* Australia */
+        [[-12, 130], [-12, 142], [-20, 149], [-28, 153], [-38, 148], [-35, 136], [-34, 115], [-22, 114], [-15, 125]]
+      ];
+      for (var c = 0; c < continents.length; c++) {
+        L.polygon(continents[c], landStyle).addTo(map);
+      }
+    } catch (_e) {
+      // Ignore underlay errors on constrained environments
+    }
   };
 
   /* ── Chrome ───────────────────────────────────────────────────────── */
@@ -763,19 +823,12 @@
   /* ── Data refresh ─────────────────────────────────────────────────── */
 
   NovaPulseMap.prototype._jitter = function (v) {
-    var spread = v.status === 'Down' ? 0 : v.latency * this.options.jitter;
-    return Math.max(1, Math.round(v.latency + (Math.random() * 2 - 1) * spread));
+    return v.latency;
   };
 
   NovaPulseMap.prototype._refresh = function () {
     if (this._destroyed || !this._map) return;
     var self = this;
-
-    if (this._live) {
-      this._nodes.forEach(function (v) {
-        if (v.status !== 'Down') v.latency = self._jitter(v);
-      });
-    }
 
     this._rendered.forEach(function (r) {
       var status = self._worst(r.group);
@@ -846,12 +899,13 @@
     var self = this;
     this._rows.innerHTML = this._nodes.map(function (v) {
       var c = self.options.colors[v.status];
+      var safeId = escapeHtml(v.id);
       return '<tr><th scope="row"><span class="nps-dotmark" style="background:' + c + '"></span>' +
         escapeHtml(v.name) + '</th>' +
         '<td class="nps-coord">' + v.lat.toFixed(4) + ', ' + v.lon.toFixed(4) + '</td>' +
-        '<td class="nps-num" data-lat="' + v.id + '">—</td>' +
-        '<td class="nps-stat-cell"><span class="nps-pill" data-badge="' + v.id + '" style="color:' + c +
-        ';background:' + c + '22;border-color:' + c + '55">' + v.status + '</span></td></tr>';
+        '<td class="nps-num" data-lat="' + safeId + '">—</td>' +
+        '<td class="nps-stat-cell"><span class="nps-pill" data-badge="' + safeId + '" style="color:' + c +
+        ';background:' + c + '22;border-color:' + c + '55">' + escapeHtml(v.status) + '</span></td></tr>';
     }).join('');
   };
 
@@ -985,6 +1039,7 @@
   };
 
   NovaPulseMap.prototype._onMessage = function (ev) {
+    if (ev && ev.origin && ev.origin !== window.location.origin) return;
     var d = ev && ev.data;
     if (!d || d.__novaPulse !== 1 || typeof d.type !== 'string') return;
     var self = this;

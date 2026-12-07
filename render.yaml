@@ -5,6 +5,7 @@ services:
     plan: free
     buildCommand: npm install --omit=dev
     startCommand: node server.js
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production

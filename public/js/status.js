@@ -73,6 +73,18 @@ function overallMeta(state) {
 				</svg>
 			`,
 		},
+		maintenance: {
+			title: 'Scheduled Maintenance',
+			subtitle: 'Planned maintenance is currently underway on monitored services.',
+			badge: 'Maintenance',
+			icon: `
+				<svg class="hero-status-icon is-idle" viewBox="0 0 24 24" aria-hidden="true">
+					<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/>
+					<line x1="12" y1="8" x2="12" y2="12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+					<line x1="12" y1="16" x2="12.01" y2="16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+				</svg>
+			`,
+		},
 		unknown: {
 			title: 'Telemetry Status Unavailable',
 			subtitle: 'Could not connect to the telemetry backend. Retrying in background…',
@@ -283,7 +295,6 @@ function render(data) {
 		incidentsContainer.replaceChildren();
 		if (!incidents.length) {
 			const emptyCard = h('div', { class: 'incident-empty-card' }, [
-				h('div', { class: 'incident-shield-icon', text: '🛡️' }),
 				h('div', { class: 'incident-empty-text' }, [
 					h('strong', { text: 'All Systems Running Smoothly' }),
 					h('p', { class: 'text-sm text-muted', text: 'Zero outages, downtime, or security incidents reported in the last 30 days.' }),

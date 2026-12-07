@@ -3,14 +3,25 @@
  * Triggered automatically by Vercel Cron according to vercel.json.
  */
 
+const crypto = require('node:crypto');
 const { getDb } = require('../lib/db');
 const { probe } = require('../lib/probe');
 const { notify } = require('../lib/notify');
 
+function secretMatches(header, secret) {
+	const expected = `Bearer ${secret}`;
+	if (typeof header !== 'string' || header.length !== expected.length) return false;
+	return crypto.timingSafeEqual(Buffer.from(header), Buffer.from(expected));
+}
+
 module.exports = async function handler(req, res) {
-	// Verify Vercel Cron secret or authorization if configured
+	// Verify Vercel Cron secret (fail closed in production if CRON_SECRET is unset)
+	const secret = process.env.CRON_SECRET;
+	if (!secret && process.env.NODE_ENV === 'production') {
+		return res.status(503).json({ error: 'CRON_SECRET is not configured' });
+	}
 	const authHeader = req.headers['authorization'];
-	if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+	if (secret && !secretMatches(authHeader, secret)) {
 		return res.status(401).json({ error: 'Unauthorized' });
 	}
 

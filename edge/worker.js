@@ -11,10 +11,14 @@
 
 import { D1Adapter } from '../lib/db/d1.js';
 
-function generateScreenshotUrl(rawUrl) {
+function generateScreenshotUrl(rawUrl, env, monitor = null) {
+	if (env?.ENABLE_SCREENSHOTS !== 'true' && env?.ENABLE_SCREENSHOTS !== '1') return null;
+	if (monitor?.headers && Object.keys(monitor.headers).length > 0) return null;
 	try {
 		const parsed = new URL(rawUrl);
 		if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+			const host = parsed.hostname.toLowerCase();
+			if (!host.includes('.') || /\.(local|internal|lan)$/i.test(host)) return null;
 			return `https://s0.wp.com/mshots/v1/${encodeURIComponent(parsed.origin)}?w=800&h=500`;
 		}
 	} catch {
@@ -23,14 +27,11 @@ function generateScreenshotUrl(rawUrl) {
 	return null;
 }
 
-// The edge HTTP gateway is public (CORS id: *), but `D1Adapter.list()` returns
-// raw rows and probe headers routinely carry `Authorization: …`. Mirror the
-// masking `server.js` does via publicMonitor / the incidents endpoint: strip
-// the secret fields from *responses* while the scheduled() probe path keeps
-// using the full row untouched.
 function publicMonitor(monitor) {
 	const payload = { ...monitor };
 	delete payload.headers;
+	delete payload.body;
+	delete payload.rollups;
 	if (payload.lastCheck) {
 		const cleanCheck = { ...payload.lastCheck };
 		delete cleanCheck.responseSnippet;
@@ -46,7 +47,7 @@ function publicIncident(incident) {
 	return payload;
 }
 
-async function probeTarget(monitor) {
+async function probeTarget(monitor, env) {
 	const startedAt = Date.now();
 	const timeoutMs = monitor.timeoutMs || 10000;
 
@@ -88,7 +89,7 @@ async function probeTarget(monitor) {
 			bytes: text.length,
 			responseSnippet: !ok && text ? text.slice(0, 1024) : null,
 			responseHeaders: !ok ? { 'content-type': res.headers.get('content-type') } : null,
-			screenshotUrl: generateScreenshotUrl(monitor.url),
+			screenshotUrl: generateScreenshotUrl(monitor.url, env, monitor),
 		};
 	} catch (err) {
 		const ms = Date.now() - startedAt;
@@ -101,7 +102,7 @@ async function probeTarget(monitor) {
 			bytes: 0,
 			responseSnippet: null,
 			responseHeaders: null,
-			screenshotUrl: generateScreenshotUrl(monitor.url),
+			screenshotUrl: generateScreenshotUrl(monitor.url, env, monitor),
 		};
 	}
 }
@@ -188,7 +189,7 @@ export default {
 
 			ctx.waitUntil(
 				(async () => {
-					const result = await probeTarget(monitor);
+					const result = await probeTarget(monitor, env);
 					const at = new Date().toISOString();
 					const previousStatus = monitor.status;
 					const newStatus = result.ok ? (result.degraded ? 'degraded' : 'up') : 'down';
@@ -235,29 +236,41 @@ export default {
 		const db = env.DB ? new D1Adapter(env.DB) : null;
 
 		const corsHeaders = {
-			'Access-Control-Allow-Origin': '*',
-			'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-			'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 			'Content-Type': 'application/json',
+			'X-Content-Type-Options': 'nosniff',
 		};
+		if (env.ALLOW_ORIGIN) {
+			corsHeaders['Access-Control-Allow-Origin'] = env.ALLOW_ORIGIN;
+			corsHeaders['Access-Control-Allow-Methods'] = 'GET, OPTIONS';
+			corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
+		}
 
 		if (request.method === 'OPTIONS') {
 			return new Response(null, { headers: corsHeaders, status: 204 });
 		}
 
+		const authHeader = request.headers.get('Authorization') || '';
+		const isAuthed = Boolean(env.EDGE_API_TOKEN && authHeader === `Bearer ${env.EDGE_API_TOKEN}`);
+
 		if (url.pathname === '/api/health') {
-			const count = db ? (await db.list()).length : 0;
-			return new Response(
-				JSON.stringify({
-					ok: true,
-					runtime: 'cloudflare-worker',
-					edgeLocation: request.cf?.colo || 'EDGE',
-					cronCadence: '1 minute',
-					monitors: count,
-					now: new Date().toISOString(),
-				}),
-				{ headers: corsHeaders }
-			);
+			const payload = {
+				ok: true,
+				runtime: 'cloudflare-worker',
+				now: new Date().toISOString(),
+			};
+			if (isAuthed) {
+				payload.edgeLocation = request.cf?.colo || 'EDGE';
+				payload.cronCadence = '1 minute';
+				payload.monitors = db ? (await db.list()).length : 0;
+			}
+			return new Response(JSON.stringify(payload), { headers: corsHeaders });
+		}
+
+		if (!isAuthed) {
+			return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+				status: 401,
+				headers: corsHeaders,
+			});
 		}
 
 		if (url.pathname === '/api/monitors' && request.method === 'GET') {

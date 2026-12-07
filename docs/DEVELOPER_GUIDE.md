@@ -29,8 +29,8 @@ you edit code ──► branch ──► pull request ──► 4 required check
 | :--- | :--- |
 | `server.js`, `lib/` | HTTP server, probe / store / notify / analytics engines |
 | `public/` | dashboard source · `site/` = its generated static copy (`pnpm run build`) |
-| `test/` | 57 unit+integration specs (verified: npm test -> tests 57, pass 57, fail 0, 2026-10-25) (`node --test`) |
-| `e2e/` | Playwright — 26 specs × 2 projects = **26 executions** |
+| `test/` | 74 unit+integration specs (`node --test`) |
+| `e2e/` | Playwright — 13 specs × 2 projects = **26 executions** |
 | `tools/` | CI helpers: `gh-check.js` (prober), `gh-build.js` (static builder), `zap-policy.js` |
 | `.github/workflows/` | the CI / release / monitor workflows described in #2 |
 | `.github/dependabot.yml` | weekly grouped dependency PRs (Mondays 06:30 `Asia/Kolkata`) |
@@ -57,7 +57,7 @@ Everything lives in the **Actions** tab. Each run = a workflow; inside it are
 
 * **`Quality gate (Node 20/22/24)`** — matrix over three Node versions, each
   runs `pnpm run check` = `typecheck` (two tsconfigs) → `lint`
-  (`--max-warnings=0`) → `test` (57 specs) → `build` (regenerates `site/`).
+  (`--max-warnings=0`) → `test` (74 specs) → `build` (regenerates `site/`).
 * **`Docker build`** — the image must build (Buildx, no push).
 * **`Conventional commit lint`** — lints **every commit in the PR** against
   `commitlint.config.mjs`. Runs only on `pull_request` events, so pushes to

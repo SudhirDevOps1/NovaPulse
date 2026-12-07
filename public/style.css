@@ -886,6 +886,10 @@ a.gh-link:focus-visible {
 	border-bottom: 1px solid var(--line);
 }
 
+.page-title {
+	min-width: 0;
+}
+
 .page-title p {
 	font-size: 0.8rem;
 	color: var(--muted);
@@ -1704,18 +1708,24 @@ tr:focus-within .row-actions {
 /* settings */
 .settings-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
 	gap: var(--sp-4);
 	align-items: start;
 }
 
 .setting-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--sp-4);
+	gap: var(--sp-2) var(--sp-4);
 	padding: var(--sp-3) 0;
 	border-top: 1px solid var(--line-soft);
+}
+
+.setting-row .setting-text a {
+	overflow-wrap: anywhere;
+	word-break: break-word;
 }
 
 .setting-row:first-child {
@@ -1741,6 +1751,8 @@ tr:focus-within .row-actions {
 
 .seg {
 	display: inline-flex;
+	flex-wrap: wrap;
+	max-width: 100%;
 	background: var(--bg-2);
 	border: 1px solid var(--line);
 	border-radius: var(--r-sm);
@@ -4315,6 +4327,47 @@ body.auth-mode .view {
 	.row-actions {
 		opacity: 1;
 	}
+}
+
+/* ---------------- drawer spacing, maintenance & incidents ---------------- */
+
+.monitor-detail,
+.analytics-mount {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-4);
+}
+
+.settings-grid .list-end {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	max-width: 62%;
+}
+
+.status-maintenance {
+	background: color-mix(in srgb, var(--brand) 14%, transparent);
+	color: var(--brand);
+}
+
+.drawer-quick-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--sp-2);
+	padding: var(--sp-2) var(--sp-3);
+	border-radius: var(--r-sm);
+	background: var(--bg-2);
+	border: 1px solid var(--line);
+}
+
+.incident-note-box {
+	margin-top: var(--sp-2);
+	padding: var(--sp-2) var(--sp-3);
+	border-radius: var(--r-xs);
+	background: var(--bg-2);
+	border-left: 2px solid var(--brand);
+	font-size: 0.78rem;
+	color: var(--text-2);
 }
 
 

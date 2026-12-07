@@ -1,4 +1,4 @@
-# 🗄️ NovaPulse — Persistence Model (No Database)
+# 🗄️ NovaPulse — Persistence Model (Atomic JSON + Optional Remote DB)
 
 > What is stored, where, how it is written, what the caps are, what happens when
 > the file is broken, and how big it gets. Every number here comes from
@@ -16,9 +16,10 @@
 
 ## 1 · The one-sentence answer
 
-There is **no database**. All state is one JSON document — `data/monitors.json` —
+Default persistence is **one Atomic JSON document** — `data/monitors.json` —
 held in memory by a single Node process and written back with an atomic
-temp-file + rename. Backup is `GET /api/export`; restore is `POST /api/import`
+temp-file + rename, with optional remote DB sync (`lib/db/{d1,turso,neon,github}.js`,
+plus `aiven.js` stub). Backup is `GET /api/export`; restore is `POST /api/import`
 or copying the file back.
 
 ---
