@@ -354,7 +354,12 @@ function createApp() {
 	});
 
 	// Public status page — enabled from Settings → Status page.
-	app.get('/status', (req, res) => {
+	const statusRateLimit = rateLimit({
+		max: Number(process.env.RATE_LIMIT_MAX) || 240,
+		windowMs: 60_000,
+		keyOf: (req) => req.ip,
+	});
+	app.get('/status', statusRateLimit, (req, res) => {
 		const settings = store.getSettings();
 		if (!settings.statusPage.enabled) {
 			return res
@@ -430,11 +435,17 @@ function createApp() {
 
 	// ---- Authentication Endpoints ----
 
-	app.get('/api/auth/altcha', (req, res) => {
+	const authRateLimit = rateLimit({
+		max: 20,
+		windowMs: 60_000,
+		keyOf: (req) => req.ip,
+	});
+
+	app.get('/api/auth/altcha', authRateLimit, (req, res) => {
 		res.json(altcha.createChallenge());
 	});
 
-	app.post('/api/auth/login', (req, res) => {
+	app.post('/api/auth/login', authRateLimit, (req, res) => {
 		const { username, password, altcha: altchaPayload } = req.body || {};
 		const isAltchaRequired = process.env.NODE_ENV !== 'test' && (process.env.ALTCHA_ENABLED === 'true' || process.env.NODE_ENV === 'production');
 		if (isAltchaRequired || altchaPayload) {
