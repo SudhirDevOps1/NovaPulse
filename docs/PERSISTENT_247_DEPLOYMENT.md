@@ -135,8 +135,8 @@ on:
 
 NovaPulse includes automated incident diagnostics inspired by Better Stack and Uptime Kuma:
 
-### 1. Website Screenshot Thumbnails
-- Every HTTP/HTTPS monitor automatically generates responsive visual screenshot snapshots via high-reliability zero-API headless rendering.
+### 1. Website Screenshot Thumbnails (Opt-in)
+- When `ENABLE_SCREENSHOTS=1` is explicitly enabled (disabled by default for privacy), public HTTP/HTTPS monitors generate visual snapshot previews via `s0.wp.com` (never sent for private hosts or monitors with custom headers).
 - Displays directly inside the monitor detail drawer:
   - Interactive "Visual Website Snapshot" preview card.
   - Quick-action link to open the target website.
@@ -160,4 +160,4 @@ When a monitored endpoint fails (HTTP 4xx/5xx, keyword mismatch, timeout):
 | **RAM Footprint** | Ephemeral | Ephemeral | ~60 MB RAM |
 | **Live Visual Screenshots** | ✅ Yes | ✅ Yes | ✅ Yes |
 | **Error Snippets** | ✅ Yes | ✅ Yes | ✅ Yes |
-| **Live WebSocket Auto-Refresh**| ❌ No (Static Pages) | ❌ No (Static Pages) | ✅ Real-time live UI |
+| **Live SSE Auto-Refresh**| ❌ No (Static Pages) | ❌ No (Static Pages) | ✅ Real-time live UI (`/api/stream`) |

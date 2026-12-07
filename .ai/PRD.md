@@ -208,10 +208,8 @@ trails, multi-tenant SaaS, and teams needing sub-second alerting — see §6.
 
 ## 6 · Out of scope (do not build without an ADR)
 
-1. **Authentication / accounts / RBAC / audit logs** — see
-   [`SECURITY.md`](SECURITY.md) §6–§7 for the honest exposure.
-2. **A database, Redis, or horizontal scaling** — rejected in ADR-0001;
-   revisit only at multi-replica or ~hundreds of monitors.
+1. **Multi-user RBAC / accounts** — single-admin auth (`ADMIN_USER` / `ADMIN_PASSWORD` + ALTCHA PoW + `np_session`) is shipped; multi-tenant RBAC remains out of scope.
+2. **Mandatory database, Redis, or horizontal scaling** — Atomic JSON is the default (`lib/db/*` provides optional remote sync); single-writer remains the rule.
 3. **A frontend framework or bundler** — ADR-0003; `tsc --noEmit` over
    `checkJs` is the type-safety substitute.
 4. **WebSocket/live push** — polling at 5–30 s is enough; the data changes only
@@ -231,11 +229,11 @@ trails, multi-tenant SaaS, and teams needing sub-second alerting — see §6.
 
 | metric | value |
 | --- | --- |
-| unit/integration tests | **12 / 12 pass**, 0 fail/skip, ~1.4 s |
-| e2e specs | **13** across 2 files × 2 viewport projects (desktop-chromium, mobile-chromium) |
+| unit/integration tests | **74 / 74 pass**, 0 fail/skip |
+| e2e specs | **26** across 2 files × 2 viewport projects (desktop-chromium, mobile-chromium) |
 | typecheck | 0 errors across `tsconfig.json` + `tsconfig.sw.json` |
 | lint | `eslint . --max-warnings=0` → 0 errors, 0 warnings |
-| routes | 20 (18 API + `/` + `/status`) |
+| routes | 35 (`server.js` API + `/` + `/status`) |
 | runtime dependencies | 2 |
 | status page default | 404 until enabled |
 | rate limit default | 240 req/min/IP |

@@ -59,7 +59,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Execution Engine** | GitHub Actions (delays up to 45m) | Cloudflare Worker (1m edge) | Node.js Daemon (VPS) | Proprietary Cloud | 🏆 **Hybrid Edge + Worker + Docker + Actions** |
 | **Downtime Auto-Issues** | ✅ GitHub Issues | ❌ | ❌ | ❌ | 🏆 **✅ Upptime-Grade Auto Issues & Auto-Close** |
-| **Database Freedom** | Git commits only | Cloudflare D1 / KV | Local SQLite only | Proprietary | 🏆 **D1 · Turso · Neon · Aiven · Git · JSON** |
+| **Database Freedom** | Git commits only | Cloudflare D1 / KV | Local SQLite only | Proprietary | 🏆 **D1 · Turso · Neon · Git · JSON** *(Aiven stub)* |
 | **Visual Telemetry** | ❌ | ❌ | ❌ | ❌ | 🏆 **Google Maps Platform 3D Edge Pins** |
 | **Screenshot Previews** | ❌ | ❌ | ❌ | Paid Plan | 🏆 **✅ Automated Headless Snapshots** |
 | **100% Free Forever** | ✅ (runner mins limit) | ✅ (100k req/day free) | ❌ (requires VPS) | ❌ (50 monitors limit) | 🏆 **✅ 100% Free Tier Forever (₹0 / $0)** |
@@ -172,7 +172,7 @@ Dispatches instant notifications on state changes (`Down`, `Slow / Degraded`, an
 | **Discord Webhook** | ![Discord](https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white) | Rich color-coded embeds with status indicators. |
 | **Slack Webhook** | ![Slack](https://img.shields.io/badge/Slack-4A154B?style=flat-square&logo=slack&logoColor=white) | BlockKit formatted alerts with interactive incident context. |
 | **ntfy.sh Push** | ![ntfy](https://img.shields.io/badge/ntfy.sh-00A499?style=flat-square&logo=pushover&logoColor=white) | Instant mobile push notifications via native Android & iOS apps. |
-| **Custom Webhooks** | ![Webhook](https://img.shields.io/badge/Webhook-FF6C37?style=flat-square&logo=postman&logoColor=white) | Compatible with n8n, Zapier, Webhook.site with HMAC signature verification (`x-novapulse-secret`). |
+| **Custom Webhooks** | ![Webhook](https://img.shields.io/badge/Webhook-FF6C37?style=flat-square&logo=postman&logoColor=white) | Compatible with n8n, Zapier, Webhook.site with `x-novapulse-secret` header authentication. |
 
 ### 🎨 Cyber Telemetry Dashboard UI/UX
 - 🌓 **OLED Dark & High-Contrast Light Themes**: Seamless theme switching with system auto-detection and zero layout shift.
@@ -205,17 +205,14 @@ Dispatches instant notifications on state changes (`Down`, `Slow / Degraded`, an
 
 ## ⚡ Quickstart
 
-> 🔒 **Read this before you deploy.** NovaPulse has **no login**:
-> * **Option B/C (Docker, VPS, Render …)** — anyone who can reach the port can
->   read, change and delete every monitor, backup and incident.
-> * **Option A (GitHub Pages)** — the deployed site is **public**: every monitor
+> 🔒 **Read this before you deploy.**
+> * **Option B/C (Docker, VPS, Render …)** — Set `ADMIN_USER`, `ADMIN_PASSWORD`, and `SESSION_SECRET` in production to enable **HMAC-SHA256 session auth + ALTCHA PoW login**. When `ADMIN_PASSWORD` is unset, NovaPulse runs in open local mode; when set, management routes, full `/api/health` diagnostics, and `/api/feed.xml` (unless public status page is enabled) fail closed.
+> * **Option A (GitHub Pages)** — the deployed static site is **public**: every monitor
 >   URL, its history, the incident timeline and the generated badges are readable
 >   by anyone who has the link. Do not put credentials in monitor headers on a
 >   public Pages deployment.
 >
-> Front both with something that authenticates (Cloudflare Access, OAuth2
-> Proxy, Tailscale, a private network). Full threat model:
-> [`docs/SECURITY.md`](docs/SECURITY.md).
+> Full threat model: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ### Option A: Serverless GitOps Mode (₹0 Forever, Zero Card) ⭐
 

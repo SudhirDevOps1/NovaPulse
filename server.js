@@ -235,16 +235,11 @@ function securityHeaders(req, res, next) {
 	res.setHeader('Referrer-Policy', 'no-referrer');
 	res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 	res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-	// Cross-origin isolation (ZAP baseline flags their absence): no cross-origin
-	// subresource may load without opting in, and documents are not readable
-	// cross-origin. CSP already forbids cross-origin sources, so require-corp
-	// cannot break the UI; embeddable badge SVGs relax CORP below (README §badges).
-	//
-	// Google Maps can never satisfy `require-corp` (it sends no CORP header), so
-	// enabling the map key also switches to `credentialless` — otherwise the
-	// telemetry card always fell back to the static banner no matter what.
+	// Cross-origin isolation (ZAP baseline flags their absence): `credentialless`
+	// allows cross-origin raster tiles (OpenStreetMap, CARTO) and preview
+	// snapshots without CORP headers, while still isolating credentials.
 	const externalMaps = Boolean(process.env.GOOGLE_MAPS_API_KEY);
-	res.setHeader('Cross-Origin-Embedder-Policy', externalMaps ? 'credentialless' : 'require-corp');
+	res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
 	res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 	res.setHeader('X-DNS-Prefetch-Control', 'off');
 	const scriptSrc = externalMaps
@@ -253,9 +248,12 @@ function securityHeaders(req, res, next) {
 	const connectSrc = externalMaps
 		? "connect-src 'self' https://maps.googleapis.com https://maps.gstatic.com https://maps.google.com https://*.basemaps.cartocdn.com https://*.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.de https://tile.openstreetmap.de"
 		: "connect-src 'self' https://*.basemaps.cartocdn.com https://*.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.de https://tile.openstreetmap.de";
-	const imgSrc = externalMaps
-		? "img-src 'self' data: https://maps.gstatic.com https://*.googleapis.com https://s0.wp.com https://*.basemaps.cartocdn.com https://*.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.de https://tile.openstreetmap.de"
-		: "img-src 'self' data: https://s0.wp.com https://*.basemaps.cartocdn.com https://*.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.de https://tile.openstreetmap.de";
+	const screenshotsOn = process.env.ENABLE_SCREENSHOTS === '1' || process.env.ENABLE_SCREENSHOTS === 'true';
+	const imgParts = ["img-src 'self' data:"];
+	if (externalMaps) imgParts.push('https://maps.gstatic.com https://*.googleapis.com');
+	if (screenshotsOn) imgParts.push('https://s0.wp.com');
+	imgParts.push('https://*.basemaps.cartocdn.com https://*.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.de https://tile.openstreetmap.de');
+	const imgSrc = imgParts.join(' ');
 	res.setHeader(
 		'Content-Security-Policy',
 		[
@@ -385,6 +383,14 @@ function createApp() {
 
 	app.get('/api/health', (req, res) => {
 		const persistence = store.health();
+		if (auth.isAuthRequired() && !authStatus(req).authenticated) {
+			return res.json({
+				ok: persistence.ok,
+				status: persistence.ok ? 'healthy' : 'degraded',
+				version: pkg.version,
+				now: new Date().toISOString(),
+			});
+		}
 		res.json({
 			ok: persistence.ok,
 			version: pkg.version,
@@ -392,6 +398,7 @@ function createApp() {
 			env: process.env.NODE_ENV || 'development',
 			uptimeSec: Math.round((Date.now() - startedAt) / 1000),
 			monitors: store.list().length,
+			sseClients: sseClients.size,
 			persistence,
 			telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID),
 			alerts: channelStatus(),
@@ -465,7 +472,6 @@ function createApp() {
 		res.json({
 			ok: true,
 			id: monitor.id,
-			name: monitor.name,
 			status: monitor.status,
 			lastPingAt: monitor.lastPingAt,
 		});
@@ -495,12 +501,12 @@ function createApp() {
 	});
 
 	app.get('/api/monitors', requireAuth, (req, res) => {
-		const order = { down: 0, degraded: 1, unknown: 2, up: 3 };
+		const order = { down: 0, degraded: 1, maintenance: 2, unknown: 3, up: 4 };
 		const filter = tagFilter(req.query);
 		const source = filter ? filter(store.list()) : store.list();
 		const monitors = source
 			.map((m) => publicMonitor(m))
-			.sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4) || a.name.localeCompare(b.name));
+			.sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5) || a.name.localeCompare(b.name));
 		res.json(monitors);
 	});
 
@@ -612,6 +618,13 @@ function createApp() {
 		res.status(204).end();
 	});
 
+	app.post('/api/monitors/:id/clone', requireAuth, (req, res) => {
+		const cloned = store.clone(req.params.id);
+		if (!cloned) return res.status(404).json({ error: 'Monitor not found' });
+		logger.info('Monitor cloned', { sourceId: req.params.id, id: cloned.id, name: cloned.name });
+		res.status(201).json(publicMonitor(cloned));
+	});
+
 	app.post('/api/monitors/:id/check', requireAuth, async (req, res, next) => {
 		try {
 			const monitor = store.get(req.params.id);
@@ -628,9 +641,13 @@ function createApp() {
 
 	app.get('/api/incidents', requireAuth, (req, res) => {
 		const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 200));
+		const ackParam = req.query.acknowledged;
+		const acknowledged = ackParam === 'true' ? true : ackParam === 'false' ? false : undefined;
 		const incidents = store.incidents(limit, {
 			monitorId: typeof req.query.monitorId === 'string' ? req.query.monitorId : undefined,
 			type: req.query.type === 'up' || req.query.type === 'down' ? req.query.type : undefined,
+			q: typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : undefined,
+			acknowledged,
 		});
 		res.json(
 			incidents.map((inc) => {
@@ -640,6 +657,23 @@ function createApp() {
 				return copy;
 			}),
 		);
+	});
+
+	app.patch('/api/incidents/:id', requireAuth, (req, res) => {
+		const { acknowledged, note } = req.body ?? {};
+		if (acknowledged !== undefined && typeof acknowledged !== 'boolean') {
+			return res.status(400).json({ error: 'acknowledged must be boolean' });
+		}
+		if (note !== undefined && typeof note !== 'string') {
+			return res.status(400).json({ error: 'note must be a string' });
+		}
+		const by = authStatus(req).user || 'operator';
+		const updated = store.ackIncident(req.params.id, { acknowledged, by, note });
+		if (!updated) return res.status(404).json({ error: 'Incident not found' });
+		const copy = { ...updated };
+		delete copy.responseSnippet;
+		delete copy.responseHeaders;
+		res.json(copy);
 	});
 
 	app.get('/api/export', requireAuth, (req, res) => {
@@ -744,6 +778,10 @@ function createApp() {
 	// RSS 2.0 feed of recent incidents — drop the URL into a reader/wiki and get
 	// outage notifications without any Node-era webhooks.
 	app.get('/api/feed.xml', (req, res) => {
+		const settings = store.getSettings();
+		if (auth.isAuthRequired() && !authStatus(req).authenticated && !settings.statusPage?.enabled) {
+			return res.status(404).json({ error: 'Feed is disabled' });
+		}
 		const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 200));
 		const incidents = store.incidents(limit);
 		const items = incidents
@@ -796,6 +834,10 @@ function createApp() {
 	// ---- embeddable SVG badges ----
 
 	app.get('/api/badge/:id.svg', (req, res) => {
+		const settings = store.getSettings();
+		if (auth.isAuthRequired() && !authStatus(req).authenticated && !settings.statusPage?.enabled) {
+			return res.status(404).type('text').send('Badge disabled');
+		}
 		const style = req.query.style === 'for-the-badge' ? 'for-the-badge' : 'flat';
 		let name;
 		let status;

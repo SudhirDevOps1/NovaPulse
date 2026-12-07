@@ -56,17 +56,24 @@ test('lib/auth helpers verify credentials and tokens accurately', () => {
 });
 
 test('public endpoints are accessible without credentials even when auth is active', async () => {
-	// 1. Health
+	// 1. Health (minimal payload — never leaks server paths or runtime metrics unauthenticated)
 	const healthRes = await fetch(`${base}/api/health`);
 	assert.equal(healthRes.status, 200);
+	const healthBody = await healthRes.json();
+	assert.equal(healthBody.ok, true);
+	assert.ok(healthBody.version);
+	assert.equal(healthBody.persistence, undefined);
+	assert.equal(healthBody.monitors, undefined);
+	assert.equal(healthBody.alerts, undefined);
+	assert.equal(healthBody.sseClients, undefined);
 
-	// 2. SVG Badge
+	// 2. SVG Badge (fail-closed when auth is active and public status page is disabled)
 	const badgeRes = await fetch(`${base}/api/badge/fleet.svg`);
-	assert.equal(badgeRes.status, 200);
+	assert.equal(badgeRes.status, 404);
 
-	// 3. RSS Feed
+	// 3. RSS Feed (fail-closed when auth is active and public status page is disabled)
 	const feedRes = await fetch(`${base}/api/feed.xml`);
-	assert.equal(feedRes.status, 200);
+	assert.equal(feedRes.status, 404);
 
 	// 4. Ping/Push heartbeat endpoint (returns 404 for unknown monitor, NOT 401)
 	const pingRes = await fetch(`${base}/api/ping/nonexistent-id`);

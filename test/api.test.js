@@ -10,6 +10,7 @@ process.env.LOG_LEVEL = 'silent';
 process.env.NODE_ENV = 'test';
 
 const { createApp } = require('../server');
+const store = require('../lib/store');
 
 let server;
 let base;
@@ -80,7 +81,7 @@ test('sends hardened security headers', async () => {
 	assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
 	assert.equal(response.headers.get('x-frame-options'), 'DENY');
 	assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin');
-	assert.equal(response.headers.get('cross-origin-embedder-policy'), 'require-corp');
+	assert.equal(response.headers.get('cross-origin-embedder-policy'), 'credentialless');
 	assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
 	assert.equal(response.headers.get('x-powered-by'), null);
 	assert.ok(response.headers.get('x-request-Id') || response.headers.get('x-request-id'));
@@ -317,10 +318,7 @@ test('probe helpers parse status specs and tcp targets', () => {
 	assert.deepEqual(parseStatusSpec('nonsense'), [[200, 399]]);
 	assert.deepEqual(parseTcpTarget('tcp://db.internal:5432'), { host: 'db.internal', port: 5432 });
 	assert.equal(parseTcpTarget('db.internal'), null);
-	assert.equal(
-		generateScreenshotUrl('https://example.com/api/test'),
-		'https://s0.wp.com/mshots/v1/https%3A%2F%2Fexample.com?w=800&h=500'
-	);
+	assert.equal(generateScreenshotUrl('https://example.com/api/test'), null);
 	assert.equal(generateScreenshotUrl('tcp://db.internal:5432'), null);
 });
 
@@ -435,4 +433,82 @@ test('POST /api/monitors/bulk validates input and pauses/resumes monitors', asyn
 
 	await fetch(`${base}/api/monitors/${m1.id}`, { method: 'DELETE' });
 	await fetch(`${base}/api/monitors/${m2.id}`, { method: 'DELETE' });
+});
+
+test('COEP header is credentialless so keyless OSM map tiles load cleanly', async () => {
+	const res = await fetch(`${base}/`);
+	assert.equal(res.headers.get('cross-origin-embedder-policy'), 'credentialless');
+});
+
+test('POST /api/monitors/:id/clone duplicates monitor config with clean history', async () => {
+	const created = await (
+		await fetch(`${base}/api/monitors`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				name: 'Clone Source',
+				type: 'push',
+				intervalSec: 120,
+				tags: ['prod'],
+			}),
+		})
+	).json();
+
+	const cloneRes = await fetch(`${base}/api/monitors/${created.id}/clone`, { method: 'POST' });
+	assert.equal(cloneRes.status, 201);
+	const cloned = await cloneRes.json();
+	assert.notEqual(cloned.id, created.id);
+	assert.equal(cloned.name, 'Clone Source (copy)');
+	assert.deepEqual(cloned.tags, ['prod']);
+	assert.equal(cloned.status, 'unknown');
+
+	await fetch(`${base}/api/monitors/${created.id}`, { method: 'DELETE' });
+	await fetch(`${base}/api/monitors/${cloned.id}`, { method: 'DELETE' });
+});
+
+test('PATCH /api/incidents/:id supports acknowledgement, notes, and ?q= filtering', async () => {
+	store.pushIncident({
+		monitorId: 'mon-ack-test',
+		name: 'Checkout API',
+		url: 'https://example.com/checkout',
+		type: 'down',
+		reason: 'HTTP 503',
+	});
+	const list = await (await fetch(`${base}/api/incidents?q=Checkout`)).json();
+	const target = list.find((i) => i.monitorId === 'mon-ack-test');
+	assert.ok(target);
+
+	const patchRes = await fetch(`${base}/api/incidents/${target.id}`, {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ acknowledged: true, note: 'Upstream DB failover in progress' }),
+	});
+	assert.equal(patchRes.status, 200);
+	const patched = await patchRes.json();
+	assert.ok(patched.acknowledgedAt);
+	assert.equal(patched.note, 'Upstream DB failover in progress');
+
+	const ackedOnly = await (await fetch(`${base}/api/incidents?acknowledged=true&q=failover`)).json();
+	assert.ok(ackedOnly.some((i) => i.id === target.id));
+});
+
+test('generateScreenshotUrl is opt-in and skips private/authenticated monitors', () => {
+	const { generateScreenshotUrl } = require('../lib/probe');
+	const prev = process.env.ENABLE_SCREENSHOTS;
+	try {
+		delete process.env.ENABLE_SCREENSHOTS;
+		assert.equal(generateScreenshotUrl('https://example.com'), null);
+
+		process.env.ENABLE_SCREENSHOTS = '1';
+		assert.match(generateScreenshotUrl('https://example.com') || '', /^https:\/\/s0\.wp\.com\/mshots\/v1\//);
+		assert.equal(generateScreenshotUrl('http://127.0.0.1:8080'), null);
+		assert.equal(generateScreenshotUrl('https://internal.local/health'), null);
+		assert.equal(
+			generateScreenshotUrl('https://example.com', { headers: { Authorization: 'Bearer secret' } }),
+			null,
+		);
+	} finally {
+		if (prev === undefined) delete process.env.ENABLE_SCREENSHOTS;
+		else process.env.ENABLE_SCREENSHOTS = prev;
+	}
 });

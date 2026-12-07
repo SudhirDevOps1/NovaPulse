@@ -64,7 +64,7 @@ export function sparkline(history, { bars = 40, height = 30 } = {}) {
 
 /** Response-time line chart over the monitor's history. */
 export function lineChart(history, { height = 200, unit = 'ms' } = {}) {
-	const pad = { l: 40, r: 12, t: 14, b: 26 };
+	const pad = { l: 50, r: 14, t: 24, b: 30 };
 	const points = history.filter((entry) => Number.isFinite(entry.ms));
 	const viewBox = `0 0 ${W} ${height}`;
 
@@ -137,7 +137,7 @@ export function lineChart(history, { height = 200, unit = 'ms' } = {}) {
 		<path class="line" d="${linePath}"/>
 		${dots}
 		${labels}
-		<text class="axis-label" x="${pad.l - 8}" y="${pad.t - 2}" text-anchor="end">${unit}</text>
+		<text class="axis-label" x="${pad.l}" y="12" text-anchor="start">${unit}</text>
 	</svg>`;
 }
 
@@ -264,7 +264,7 @@ function bucketLabel(t, spanMs) {
 
 /** p50 / p95 / p99 percentile lines over an analytics series (hourly or daily). */
 export function percentileChart(series, { height = 170 } = {}) {
-	const pad = { l: 40, r: 12, t: 14, b: 26 };
+	const pad = { l: 50, r: 14, t: 24, b: 30 };
 	const viewBox = `0 0 ${W} ${height}`;
 	if (!series || !series.length) return emptyChart(viewBox, height, 'No data in this range yet');
 
@@ -333,7 +333,7 @@ export function percentileChart(series, { height = 170 } = {}) {
 
 	return `<svg class="chart" viewBox="${viewBox}" role="img" aria-label="Response time percentiles">
 		${grid}${lines}${dots}${labels}
-		<text class="axis-label" x="${pad.l - 8}" y="${pad.t - 2}" text-anchor="end">ms</text>
+		<text class="axis-label" x="${pad.l}" y="12" text-anchor="start">ms</text>
 	</svg>`;
 }
 

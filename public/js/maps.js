@@ -103,16 +103,16 @@ export async function initTelemetryMap(containerEl, { monitors = [] } = {}) {
 		containerEl.innerHTML = `
 			<div class="map-fallback-banner">
 				<div class="map-fallback-content">
-					<h4>Global Telemetry</h4>
-					<p>Edge nodes actively monitoring targets across 8 regions.</p>
+					<h4>Live Telemetry Map</h4>
+					<p>Real-time status and latency across your monitored endpoints.</p>
 				</div>
 			</div>
 		`;
 		return null;
 	}
 
-	// Build node list combining global edge probes + active monitored targets
-	const allNodes = [...EDGE_PROBE_NODES];
+	// Plot only real monitored targets (no synthetic/hardcoded demo nodes)
+	const allNodes = [];
 
 	monitors.forEach((m, idx) => {
 		let lat = 28.6139 + ((idx * 17) % 35) - 15;
@@ -143,14 +143,26 @@ export async function initTelemetryMap(containerEl, { monitors = [] } = {}) {
 		}
 
 		const status = m.status === 'down' ? 'Down' : m.status === 'up' ? 'Operational' : 'Degraded';
-		const latencyVal = Number.isFinite(Number(m.lastCheck?.ms))
-			? Math.round(m.lastCheck.ms)
-			: (Number.isFinite(Number(m.responseMs)) ? Math.round(m.responseMs) : 120);
+		const rawMs = m.lastCheck?.ms ?? m.responseMs;
+		const latencyVal = rawMs !== null && rawMs !== undefined && Number.isFinite(Number(rawMs))
+			? Math.round(Number(rawMs))
+			: null;
+
+		let region = 'Monitored Target';
+		if (m.type === 'push') {
+			region = 'Push Heartbeat';
+		} else if (m.url) {
+			try {
+				region = new URL(m.url).hostname || 'Monitored Target';
+			} catch {
+				region = 'Monitored Target';
+			}
+		}
 
 		allNodes.push({
 			id: `target-${m.id || idx}`,
 			name: m.name || 'Monitored Target',
-			region: m.url ? new URL(m.url).hostname : 'Global Target',
+			region,
 			lat,
 			lon,
 			status,

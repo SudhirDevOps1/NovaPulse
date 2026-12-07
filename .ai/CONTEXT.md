@@ -78,6 +78,9 @@ detected at runtime because the CSP forbids inline scripts.
 | method | route |
 | --- | --- |
 | GET | `/api/health` |
+| GET | `/api/stream` |
+| GET | `/api/auth/altcha` |
+| GET | `/api/auth/me` |
 | GET | `/api/stats` |
 | GET | `/api/analytics?range=24h\|7d\|30d` |
 | GET | `/api/monitors` |
@@ -87,6 +90,8 @@ detected at runtime because the CSP forbids inline scripts.
 | GET | `/api/incidents` |
 | GET | `/api/export` |
 | GET | `/api/settings` |
+| GET | `/api/metrics` |
+| GET | `/api/feed.xml` |
 | GET | `/api/public/status` |
 | GET | `/api/badge/:id.svg` |
 
@@ -94,12 +99,19 @@ detected at runtime because the CSP forbids inline scripts.
 
 | method | route |
 | --- | --- |
+| POST | `/api/auth/login` |
+| POST | `/api/auth/logout` |
+| GET/POST | `/api/ping/:id` & `/api/push/:id` |
+| POST | `/api/monitors/bulk` |
 | POST | `/api/monitors` |
 | PATCH | `/api/monitors/:id` |
 | DELETE | `/api/monitors/:id` |
+| POST | `/api/monitors/:id/clone` |
 | POST | `/api/monitors/:id/check` |
+| PATCH | `/api/incidents/:id` |
 | POST | `/api/import` |
 | PATCH | `/api/settings` |
+| POST | `/api/settings/test` |
 
 > The SPA uses **hash routing** (`#/overview`, `#/monitors`, `#/incidents`,
 > `#/settings`), so no client-side route needs a server counterpart.

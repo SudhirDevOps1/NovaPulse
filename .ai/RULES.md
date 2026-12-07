@@ -112,7 +112,7 @@ be the default in any shipped config, Dockerfile, or compose file.
 `Content-Security-Policy` (no `unsafe-inline`), `frame-ancestors 'none'`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`,
 `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
-`Cross-Origin-Embedder-Policy: require-corp` and
+`Cross-Origin-Embedder-Policy: credentialless` and
 `Cross-Origin-Resource-Policy: same-origin` are set on every response — the
 badge SVGs answer `cross-origin` so they stay embeddable (README §badges).
 Relaxing them for a demo requires `ALLOW_FRAMING=1` **and** an explicit note

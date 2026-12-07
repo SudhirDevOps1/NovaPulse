@@ -93,7 +93,7 @@ the generated changelog. Examples that pass: `fix(ui): keep the toast visible`,
 
 | Path | Contents |
 | :--- | :--- |
-| `server.js`, `lib/` | HTTP server, probe/store/notify engines |
+| `server.js`, `lib/` | HTTP server, auth/ALTCHA, probe/store/notify/analytics engines |
 | `public/` | Dashboard source; `site/` is its generated Pages copy (`pnpm run build`) |
 | `test/` | `node --test` unit + integration suite |
 | `e2e/` | Playwright specs (desktop + mobile) |

@@ -154,6 +154,10 @@ export const api = {
 		isStatic
 			? readOnly()
 			: request(`/api/monitors/${encodeURIComponent(id)}/check`, { method: 'POST' }),
+	cloneMonitor: (id) =>
+		isStatic
+			? readOnly()
+			: request(`/api/monitors/${encodeURIComponent(id)}/clone`, { method: 'POST' }),
 	bulkMonitors: (ids, action) =>
 		isStatic
 			? readOnly()
@@ -167,9 +171,18 @@ export const api = {
 		if (params.limit) query.set('limit', params.limit);
 		if (params.type) query.set('type', params.type);
 		if (params.monitorId) query.set('monitorId', params.monitorId);
+		if (params.q) query.set('q', params.q);
+		if (params.acknowledged !== undefined) query.set('acknowledged', String(params.acknowledged));
 		const suffix = query.toString() ? `?${query}` : '';
 		return request(`/api/incidents${suffix}`);
 	},
+	updateIncident: (id, patch) =>
+		isStatic
+			? readOnly()
+			: request(`/api/incidents/${encodeURIComponent(id)}`, {
+					method: 'PATCH',
+					body: JSON.stringify(patch),
+				}),
 	exportData: () => (isStatic ? snapshot() : request('/api/export')),
 	importData: (payload, mode) =>
 		isStatic

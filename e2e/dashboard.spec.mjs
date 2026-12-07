@@ -79,7 +79,7 @@ test.describe('dashboard shell', () => {
 		expect(headers['x-frame-options']).toBe('DENY');
 		expect(headers['referrer-policy']).toBe('no-referrer');
 		expect(headers['cross-origin-opener-policy']).toBe('same-origin');
-		expect(headers['cross-origin-embedder-policy']).toBe('require-corp');
+		expect(headers['cross-origin-embedder-policy']).toBe('credentialless');
 		expect(headers['cross-origin-resource-policy']).toBe('same-origin');
 		expect(headers['x-powered-by']).toBeUndefined();
 	});

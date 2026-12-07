@@ -11,7 +11,7 @@
 
 | constraint | consequence |
 | --- | --- |
-| Must run free-tier, forever, without a card | no database, no Redis, no build step |
+| Must run free-tier, forever, without a card | Atomic JSON default + optional `lib/db/*` remote adapters, no Redis, no build step |
 | Must survive a container restart with state intact | one JSON file on a mounted volume |
 | Must serve 100s of checks from ~60 MB RAM | fixed-size rollups, ring buffers |
 | CSP without `unsafe-inline` | no inline scripts → build-time mode switch |
@@ -29,7 +29,7 @@ Any proposal that violates one of them needs an ADR
 ```
 ┌────────────────────────────────────────────────────────────────────┐
 │ L5  PRESENTATION      public/  · site/ · public/js/maps.js         │
-│     Vanilla ES modules, Google Maps Platform Global Telemetry,     │
+│     Vanilla ES modules, NovaPulse Edge Map + Leaflet + OSM,        │
 │     Cyber OLED dashboard. Escape hatch: h() → text:/html:          │
 ├────────────────────────────────────────────────────────────────────┤
 │ L4  APPLICATION       server.js · edge/worker.js · api/cron.js     │
@@ -44,9 +44,9 @@ Any proposal that violates one of them needs an ADR
 │     Outbound fan-out (Telegram/Discord/ntfy/webhook), SVG render,  │
 │     structured logging. Zero dependencies — plain fetch + string.  │
 ├────────────────────────────────────────────────────────────────────┤
-│ L1  PERSISTENCE       lib/store · lib/db (D1, Turso, Neon, JSON)   │
+│ L1  PERSISTENCE       lib/store · lib/db (D1, Turso, Neon, GH, JSON)│
 │     Pluggable storage: Cloudflare D1, Turso libSQL, Neon Postgres, │
-│     or default Atomic JSON. The only layer touching persistence.   │
+│     GitHub Storage, Aiven stub, or default Atomic JSON.            │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
