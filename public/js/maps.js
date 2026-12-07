@@ -25,53 +25,61 @@ export const EDGE_PROBE_NODES = [
 	{ id: 'gru', name: 'São Paulo Edge (GRU)', region: 'South America', lat: -23.5505, lon: -46.6333, status: 'Operational', latency: 36 },
 ];
 
+let depsPromise = null;
+
 /**
  * Ensures Leaflet and NovaPulseMap dependencies are ready.
  *
  * @returns {Promise<any>}
  */
-async function ensureDependencies() {
+function ensureDependencies() {
 	const win = /** @type {any} */ (window);
-	if (win.L && win.NovaPulseMap) return { L: win.L, NovaPulseMap: win.NovaPulseMap };
+	if (win.L && win.NovaPulseMap) return Promise.resolve({ L: win.L, NovaPulseMap: win.NovaPulseMap });
+	if (depsPromise) return depsPromise;
 
-	// Ensure Leaflet CSS
-	if (!document.querySelector('link[href*="leaflet.css"]')) {
-		const link = document.createElement('link');
-		link.rel = 'stylesheet';
-		link.href = 'vendor/leaflet/leaflet.css';
-		document.head.appendChild(link);
-	}
-	// Ensure NovaPulse Edge Map CSS
-	if (!document.querySelector('link[href*="novapulse.css"]')) {
-		const link = document.createElement('link');
-		link.rel = 'stylesheet';
-		link.href = 'vendor/novapulse-edge-map/novapulse.css';
-		document.head.appendChild(link);
-	}
+	depsPromise = (async () => {
+		// Ensure Leaflet + Edge Map CSS in parallel
+		if (!document.querySelector('link[href*="leaflet.css"]')) {
+			const link = document.createElement('link');
+			link.rel = 'stylesheet';
+			link.href = 'vendor/leaflet/leaflet.css';
+			document.head.appendChild(link);
+		}
+		if (!document.querySelector('link[href*="novapulse.css"]')) {
+			const link = document.createElement('link');
+			link.rel = 'stylesheet';
+			link.href = 'vendor/novapulse-edge-map/novapulse.css';
+			document.head.appendChild(link);
+		}
 
-	// Load Leaflet if needed
-	if (!win.L) {
-		await new Promise((resolve, reject) => {
-			const s = document.createElement('script');
-			s.src = 'vendor/leaflet/leaflet.js';
-			s.onload = resolve;
-			s.onerror = reject;
-			document.head.appendChild(s);
-		});
-	}
+		// Load Leaflet first (NovaPulseMap registers against window.L), then NovaPulseMap
+		if (!win.L) {
+			await new Promise((resolve, reject) => {
+				const s = document.createElement('script');
+				s.src = 'vendor/leaflet/leaflet.js';
+				s.onload = resolve;
+				s.onerror = reject;
+				document.head.appendChild(s);
+			});
+		}
 
-	// Load NovaPulseMap if needed
-	if (!win.NovaPulseMap) {
-		await new Promise((resolve, reject) => {
-			const s = document.createElement('script');
-			s.src = 'vendor/novapulse-edge-map/novapulse.js';
-			s.onload = resolve;
-			s.onerror = reject;
-			document.head.appendChild(s);
-		});
-	}
+		if (!win.NovaPulseMap) {
+			await new Promise((resolve, reject) => {
+				const s = document.createElement('script');
+				s.src = 'vendor/novapulse-edge-map/novapulse.js';
+				s.onload = resolve;
+				s.onerror = reject;
+				document.head.appendChild(s);
+			});
+		}
 
-	return { L: win.L, NovaPulseMap: win.NovaPulseMap };
+		return { L: win.L, NovaPulseMap: win.NovaPulseMap };
+	})().catch((err) => {
+		depsPromise = null;
+		throw err;
+	});
+
+	return depsPromise;
 }
 
 /**
@@ -95,7 +103,7 @@ export async function initTelemetryMap(containerEl, { monitors = [] } = {}) {
 		containerEl.innerHTML = `
 			<div class="map-fallback-banner">
 				<div class="map-fallback-content">
-					<h4>🌐 Global Telemetry</h4>
+					<h4>Global Telemetry</h4>
 					<p>Edge nodes actively monitoring targets across 8 regions.</p>
 				</div>
 			</div>

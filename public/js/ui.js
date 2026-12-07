@@ -132,7 +132,7 @@ export function dayCells(days, { label = '30-day uptime history' } = {}) {
 				bucket.uptime === null || bucket.uptime === undefined
 					? `${bucket.day}: no data`
 					: `${bucket.day}: ${bucket.uptime}% uptime`;
-			return h('i', { class: `daycell cell-${level}`, title, 'aria-label': title });
+			return h('i', { class: `daycell cell-${level}`, title, 'aria-label': title, tabindex: '0' });
 		}),
 	);
 }
@@ -224,7 +224,7 @@ export function toast(title, { type = 'info', description = '', timeout = 4200 }
 let activeOverlay = null;
 
 function focusables(root) {
-	return [...root.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
+	return [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(
 		(el) => el.offsetParent !== null || el === document.activeElement,
 	);
 }

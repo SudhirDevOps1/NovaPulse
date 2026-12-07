@@ -495,13 +495,39 @@ function createApp() {
 	});
 
 	app.get('/api/monitors', requireAuth, (req, res) => {
-		const order = { down: 0, unknown: 1, up: 2 };
+		const order = { down: 0, degraded: 1, unknown: 2, up: 3 };
 		const filter = tagFilter(req.query);
 		const source = filter ? filter(store.list()) : store.list();
 		const monitors = source
 			.map((m) => publicMonitor(m))
-			.sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || a.name.localeCompare(b.name));
+			.sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4) || a.name.localeCompare(b.name));
 		res.json(monitors);
+	});
+
+	app.post('/api/monitors/bulk', requireAuth, (req, res) => {
+		const { ids, action } = req.body ?? {};
+		if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every((id) => typeof id === 'string' && id.trim())) {
+			return res.status(400).json({ error: 'ids must be a non-empty array of monitor IDs (max 200)' });
+		}
+		if (action !== 'pause' && action !== 'resume' && action !== 'check') {
+			return res.status(400).json({ error: 'action must be one of: pause, resume, check' });
+		}
+
+		const updatedIds = [];
+		for (const id of new Set(ids)) {
+			const monitor = store.get(id);
+			if (!monitor) continue;
+			if (action === 'pause') {
+				store.update(monitor.id, { enabled: false });
+			} else if (action === 'resume') {
+				store.update(monitor.id, { enabled: true });
+			} else if (action === 'check' && monitor.type !== 'push') {
+				scheduler.run(monitor).catch(() => {});
+			}
+			updatedIds.push(monitor.id);
+		}
+		logger.info('Bulk monitor action', { action, count: updatedIds.length });
+		res.json({ ok: true, action, count: updatedIds.length, ids: updatedIds });
 	});
 
 	app.post('/api/monitors', requireAuth, (req, res) => {

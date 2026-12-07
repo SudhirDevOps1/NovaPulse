@@ -31,6 +31,10 @@ const SHELL = [
 	'js/status.js',
 	'js/ui.js',
 	'js/views.js',
+	'vendor/leaflet/leaflet.css',
+	'vendor/leaflet/leaflet.js',
+	'vendor/novapulse-edge-map/novapulse.css',
+	'vendor/novapulse-edge-map/novapulse.js',
 ];
 
 sw.addEventListener('install', (event) => {

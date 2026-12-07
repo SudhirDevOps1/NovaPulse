@@ -387,3 +387,52 @@ test('SSE stream endpoint /api/stream returns event-stream', async () => {
 	assert.match(streamRes.headers.get('content-type') || '', /text\/event-stream/);
 	ac.abort();
 });
+
+test('POST /api/monitors/bulk validates input and pauses/resumes monitors', async () => {
+	const badAction = await fetch(`${base}/api/monitors/bulk`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ ids: ['abc'], action: 'nuke' }),
+	});
+	assert.equal(badAction.status, 400);
+
+	const m1 = await (
+		await fetch(`${base}/api/monitors`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ name: 'Bulk A', type: 'push', intervalSec: 60 }),
+		})
+	).json();
+	const m2 = await (
+		await fetch(`${base}/api/monitors`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ name: 'Bulk B', type: 'push', intervalSec: 60 }),
+		})
+	).json();
+
+	const pauseRes = await fetch(`${base}/api/monitors/bulk`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ ids: [m1.id, m2.id], action: 'pause' }),
+	});
+	assert.equal(pauseRes.status, 200);
+	const pauseBody = await pauseRes.json();
+	assert.equal(pauseBody.ok, true);
+	assert.equal(pauseBody.count, 2);
+
+	const m1Paused = await (await fetch(`${base}/api/monitors/${m1.id}`)).json();
+	assert.equal(m1Paused.enabled, false);
+
+	const resumeRes = await fetch(`${base}/api/monitors/bulk`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ ids: [m1.id, m2.id], action: 'resume' }),
+	});
+	assert.equal(resumeRes.status, 200);
+	const m1Resumed = await (await fetch(`${base}/api/monitors/${m1.id}`)).json();
+	assert.equal(m1Resumed.enabled, true);
+
+	await fetch(`${base}/api/monitors/${m1.id}`, { method: 'DELETE' });
+	await fetch(`${base}/api/monitors/${m2.id}`, { method: 'DELETE' });
+});

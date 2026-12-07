@@ -325,7 +325,7 @@ function incidentRow(incident, { withName = true } = {}) {
 					src: incident.screenshotUrl,
 					alt: `${incident.name} snapshot`,
 					loading: 'lazy',
-					onerror: (e) => { e.target.parentElement.style.display = 'none'; },
+					onerror: (e) => { e.target.parentElement.hidden = true; },
 				}),
 			])
 		);
@@ -682,7 +682,7 @@ export function buildMonitorBody(monitor, ctx) {
 							loading: 'lazy',
 							onerror: (e) => {
 								const sec = e.target.closest('.visual-preview-section');
-								if (sec) sec.style.display = 'none';
+								if (sec) sec.hidden = true;
 							},
 						}),
 					]),
@@ -696,11 +696,10 @@ export function buildMonitorBody(monitor, ctx) {
 					]),
 					h('p', { class: 'hint', text: 'Ping this endpoint from your cron job or background worker to keep this monitor UP:' }),
 					h('pre', {
-						class: 'code-snippet',
-						style: 'background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; overflow-x: auto; font-family: monospace; user-select: all;',
+						class: 'code-block',
 						text: `curl -fsS --retry 3 "${location.origin}/api/ping/${monitor.id}"`,
 					}),
-					h('div', { style: 'display:flex;gap:0.5rem;margin-top:0.5rem;' }, [
+					h('div', { class: 'bulk-bar-actions' }, [
 						h('button', {
 							class: 'btn btn-sm',
 							type: 'button',
@@ -761,7 +760,11 @@ function cell(label, value) {
 export function openMonitorForm({ monitor, onSubmit }) {
 	const editing = Boolean(monitor);
 	const inferredType =
-		monitor?.type === 'tcp' || /^tcp:\/\//i.test(monitor?.url || '') ? 'tcp' : 'http';
+		monitor?.type === 'push'
+			? 'push'
+			: monitor?.type === 'tcp' || /^tcp:\/\//i.test(monitor?.url || '')
+				? 'tcp'
+				: 'http';
 	const headersText = (monitor?.headers && typeof monitor.headers === 'object'
 		? Object.entries(monitor.headers)
 		: []
@@ -843,10 +846,87 @@ export function openMonitorForm({ monitor, onSubmit }) {
 	const headersError = h('p', { class: 'field-error' });
 	const allErrors = [nameError, urlError, intervalError, timeoutError, statusError, headersError];
 
+	const methodField = h('label', { class: 'field' }, [h('span', { text: 'Method' }), methodSelect]);
+	const urlLabelSpan = h('span', { text: typeSelect.value === 'tcp' ? 'Target' : 'URL' });
+	const urlHintSpan = h('span', {
+		class: 'hint',
+		text:
+			typeSelect.value === 'tcp'
+				? 'host:port — the check passes when the port accepts a connection.'
+				: 'Full URL including https:// — http and https are supported.',
+	});
+	const urlField = h('label', { class: 'field span-2' }, [
+		urlLabelSpan,
+		urlInput,
+		urlHintSpan,
+		urlError,
+	]);
+	const statusField = h('label', { class: 'field' }, [
+		h('span', { text: 'Expected status' }),
+		statusInput,
+		h('span', { class: 'hint', text: 'Default 200-399. Try 200-299 or 200,204,304.' }),
+		statusError,
+	]);
+	const keywordField = h('label', { class: 'field' }, [
+		h('span', { text: 'Keyword in body' }),
+		keywordInput,
+		h('span', { class: 'hint', text: 'Fails when the response body does not contain it.' }),
+	]);
+	const headersField = h('label', { class: 'field span-2' }, [
+		h('span', { text: 'Custom headers' }),
+		headersArea,
+		h('span', { class: 'hint', text: headersHint }),
+		headersError,
+	]);
+	const bodyField = h('label', { class: 'field span-2' }, [
+		h('span', { text: 'Request body' }),
+		bodyArea,
+		h('span', { class: 'hint', text: 'Sent with POST/PUT/PATCH/DELETE (max 4 KB).' }),
+	]);
+	const sslField = h('div', { class: 'field checkbox-field' }, [
+		h('span', { text: 'TLS certificate watch' }),
+		h('label', { class: 'checkbox-row' }, [
+			sslInput,
+			h('span', { text: 'Track certificate expiry and alert 14 days out (https only).' }),
+		]),
+	]);
+
+	function syncTypeFields() {
+		const kind = typeSelect.value;
+		const isHttp = kind === 'http';
+		const isPush = kind === 'push';
+
+		methodField.hidden = !isHttp;
+		methodSelect.disabled = !isHttp;
+		statusField.hidden = !isHttp;
+		statusInput.disabled = !isHttp;
+		keywordField.hidden = !isHttp;
+		keywordInput.disabled = !isHttp;
+		headersField.hidden = !isHttp;
+		headersArea.disabled = !isHttp;
+		bodyField.hidden = !isHttp;
+		bodyArea.disabled = !isHttp;
+		sslField.hidden = !isHttp;
+		sslInput.disabled = !isHttp;
+
+		urlField.hidden = isPush;
+		urlInput.disabled = isPush;
+		if (kind === 'tcp') {
+			urlLabelSpan.textContent = 'Target';
+			urlInput.placeholder = 'tcp://db.internal:5432';
+			urlHintSpan.textContent = 'host:port — the check passes when the port accepts a connection.';
+		} else if (kind === 'http') {
+			urlLabelSpan.textContent = 'URL';
+			urlInput.placeholder = 'https://example.com/health';
+			urlHintSpan.textContent = 'Full URL including https:// — http and https are supported.';
+		}
+	}
+
+	syncTypeFields();
 	typeSelect.addEventListener('change', () => {
 		urlInput.value = '';
-		urlInput.placeholder = typeSelect.value === 'tcp' ? 'tcp://db.internal:5432' : 'https://example.com/health';
 		urlError.textContent = '';
+		syncTypeFields();
 	});
 
 	// The submit button lives in the modal footer (a sibling of the <form>), so
@@ -857,35 +937,15 @@ export function openMonitorForm({ monitor, onSubmit }) {
 	const form = h('form', { class: 'form-grid', novalidate: true, id: formId }, [
 		h('label', { class: 'field span-2' }, [h('span', { text: 'Name' }), nameInput, nameError]),
 		h('label', { class: 'field' }, [h('span', { text: 'Check type' }), typeSelect]),
-		h('label', { class: 'field' }, [h('span', { text: 'Method' }), methodSelect]),
-		h('label', { class: 'field span-2' }, [
-			h('span', { text: typeSelect.value === 'tcp' ? 'Target' : 'URL' }),
-			urlInput,
-			h('span', {
-				class: 'hint',
-				text:
-					typeSelect.value === 'tcp'
-						? 'host:port — the check passes when the port accepts a connection.'
-						: 'Full URL including https:// — http and https are supported.',
-			}),
-			urlError,
-		]),
+		methodField,
+		urlField,
 		h('label', { class: 'field' }, [h('span', { text: 'Interval (sec)' }), intervalInput, intervalError]),
 		h('label', { class: 'field' }, [h('span', { text: 'Timeout (ms)' }), timeoutInput, timeoutError]),
 		h('details', { class: 'advanced span-2' }, [
 			h('summary', { text: 'Advanced checks' }),
 			h('div', { class: 'form-grid advanced-grid' }, [
-				h('label', { class: 'field' }, [
-					h('span', { text: 'Expected status' }),
-					statusInput,
-					h('span', { class: 'hint', text: 'Default 200-399. Try 200-299 or 200,204,304.' }),
-					statusError,
-				]),
-				h('label', { class: 'field' }, [
-					h('span', { text: 'Keyword in body' }),
-					keywordInput,
-					h('span', { class: 'hint', text: 'Fails when the response body does not contain it.' }),
-				]),
+				statusField,
+				keywordField,
 				h('label', { class: 'field' }, [
 					h('span', { text: 'Warn threshold (ms)' }),
 					warnInput,
@@ -901,12 +961,7 @@ export function openMonitorForm({ monitor, onSubmit }) {
 					tagsInput,
 					h('span', { class: 'hint', text: 'Comma separated — used for grouping and search.' }),
 				]),
-				h('label', { class: 'field span-2' }, [
-					h('span', { text: 'Custom headers' }),
-					headersArea,
-					h('span', { class: 'hint', text: headersHint }),
-					headersError,
-				]),
+				headersField,
 				// Own grid cell: nesting a <label> inside the headers <label> would
 				// make a click on this text focus the textarea instead.
 				hadSavedHeaders
@@ -915,18 +970,8 @@ export function openMonitorForm({ monitor, onSubmit }) {
 							h('span', { text: 'Remove saved headers' }),
 						])
 					: null,
-				h('label', { class: 'field span-2' }, [
-					h('span', { text: 'Request body' }),
-					bodyArea,
-					h('span', { class: 'hint', text: 'Sent with POST/PUT/PATCH/DELETE (max 4 KB).' }),
-				]),
-				h('label', { class: 'field checkbox-field' }, [
-					h('span', { text: 'TLS certificate watch' }),
-					h('label', { class: 'checkbox-row' }, [
-						sslInput,
-						h('span', { text: 'Track certificate expiry and alert 14 days out (https only).' }),
-					]),
-				]),
+				bodyField,
+				sslField,
 			]),
 		]),
 	]);
@@ -1133,10 +1178,9 @@ export function renderSettings({ state, ctx, health }) {
 	const alerts = health?.alerts || { telegram: Boolean(health?.telegram) };
 
 	const testAllBtn = h('button', {
-		class: 'btn btn-sm btn-outline',
+		class: 'btn btn-sm btn-outline btn-block',
 		type: 'button',
-		style: 'width: 100%; margin-top: 0.75rem; display: flex; justify-content: center; align-items: center; gap: 0.5rem;',
-		text: '🧪 Test all configured channels',
+		text: 'Test all configured channels',
 		onclick: async () => {
 			testAllBtn.disabled = true;
 			testAllBtn.textContent = 'Dispatching test alerts…';
@@ -1149,17 +1193,17 @@ export function renderSettings({ state, ctx, health }) {
 					const successCount = configuredResults.filter((r) => r.ok).length;
 					const failCount = configuredResults.filter((r) => !r.ok).length;
 					if (failCount === 0) {
-						toast(`✓ All ${successCount} channel(s) verified successfully!`, { type: 'success' });
+						toast(`All ${successCount} channel(s) verified successfully`, { type: 'success' });
 					} else {
 						const failedNames = configuredResults.filter((r) => !r.ok).map((r) => r.channel).join(', ');
-						toast(`⚠️ ${successCount} passed, ${failCount} failed: ${failedNames}`, { type: 'warn' });
+						toast(`${successCount} passed, ${failCount} failed: ${failedNames}`, { type: 'warn' });
 					}
 				}
 			} catch (err) {
-				toast(`✗ Test failed: ${err.message}`, { type: 'error' });
+				toast(`Test failed: ${err.message}`, { type: 'error' });
 			} finally {
 				testAllBtn.disabled = false;
-				testAllBtn.textContent = '🧪 Test all configured channels';
+				testAllBtn.textContent = 'Test all configured channels';
 			}
 		},
 	});
@@ -1167,14 +1211,13 @@ export function renderSettings({ state, ctx, health }) {
 	const alertsCard = sectionCard({
 		title: 'Alert channels',
 		hint: 'every configured channel receives down, recovery, SSL and (optional) slow-response alerts',
-		body: h('div', {}, [
+		body: h('div', { class: 'stack' }, [
 			...channelRows.map(([key, label, env]) => {
 				const isConfigured = Boolean(alerts[key]);
 				const testBtn = isConfigured
 					? h('button', {
 						class: 'btn btn-xs btn-outline',
 						type: 'button',
-						style: 'margin-left: 0.5rem;',
 						text: 'Test',
 						onclick: async () => {
 							testBtn.disabled = true;
@@ -1183,12 +1226,12 @@ export function renderSettings({ state, ctx, health }) {
 								const res = await api.testAlert(key);
 								const chResult = res.results?.find((r) => r.channel === key);
 								if (chResult && chResult.ok) {
-									toast(`✓ ${label} verified (${chResult.ms}ms)!`, { type: 'success' });
+									toast(`${label} verified (${chResult.ms}ms)`, { type: 'success' });
 								} else {
-									toast(`✗ ${label} test failed: ${chResult?.error || 'Unknown error'}`, { type: 'error' });
+									toast(`${label} test failed: ${chResult?.error || 'Unknown error'}`, { type: 'error' });
 								}
 							} catch (err) {
-								toast(`✗ ${label} test failed: ${err.message}`, { type: 'error' });
+								toast(`${label} test failed: ${err.message}`, { type: 'error' });
 							} finally {
 								testBtn.disabled = false;
 								testBtn.textContent = 'Test';
@@ -1197,7 +1240,7 @@ export function renderSettings({ state, ctx, health }) {
 					})
 					: null;
 
-				return h('div', { class: 'setting-row', style: 'display:flex; justify-content:space-between; align-items:center;' }, [
+				return h('div', { class: 'setting-row' }, [
 					h('div', { class: 'setting-text' }, [
 						h('b', { text: label }),
 						h('span', {
@@ -1206,7 +1249,7 @@ export function renderSettings({ state, ctx, health }) {
 								: `Not configured — set ${env}${ctx.readOnly ? ' as repository secrets' : ' on the server'}.`,
 						}),
 					]),
-					h('div', { style: 'display:flex; align-items:center; gap:0.5rem; flex-shrink:0;' }, [
+					h('div', { class: 'bulk-bar-actions' }, [
 						h('span', { class: `status status-${isConfigured ? 'up' : 'unknown'}` }, [
 							h('i', { class: 'dot' }),
 							isConfigured ? 'enabled' : 'disabled',
@@ -1216,7 +1259,7 @@ export function renderSettings({ state, ctx, health }) {
 				]);
 			}),
 			testAllBtn,
-			h('div', { class: 'setting-row', style: 'margin-top: 1rem;' }, [
+			h('div', { class: 'setting-row' }, [
 				h('div', { class: 'setting-text' }, [
 					h('b', { text: 'Outage grace period' }),
 					h('span', {
@@ -1471,8 +1514,8 @@ function importRow(ctx) {
 	]);
 }
 
-function segmented(options, current, onChange) {
-	const wrap = h('div', { class: 'seg', role: 'group' });
+function segmented(options, current, onChange, label = 'Options') {
+	const wrap = h('div', { class: 'seg', role: 'group', 'aria-label': label });
 	const buttons = options.map(([value, label]) => {
 		const button = h('button', {
 			type: 'button',
@@ -1536,19 +1579,18 @@ export function renderLogin({ _ctx, onLogin } = {}) {
 	const errorSlot = h('div', { class: 'login-error-slot' });
 
 	const submitBtn = h('button', {
-		class: 'btn btn-primary',
+		class: 'btn btn-primary btn-block',
 		type: 'submit',
-		style: 'width:100%;margin-top:0.5rem;',
 		text: 'Sign In to Control Plane',
 	});
 
 	const form = h('form', { novalidate: true }, [
 		errorSlot,
-		h('label', { class: 'field', style: 'margin-bottom:1rem;' }, [
+		h('label', { class: 'field field-mb' }, [
 			h('span', { text: 'Username or Email' }),
 			userInput,
 		]),
-		h('label', { class: 'field', style: 'margin-bottom:1.25rem;' }, [
+		h('label', { class: 'field field-mb' }, [
 			h('span', { text: 'Master Password' }),
 			passGroup,
 		]),
@@ -1592,7 +1634,7 @@ export function renderLogin({ _ctx, onLogin } = {}) {
 		const altchaPayload = altchaWidget.getPayload();
 		if (!altchaPayload) {
 			errorSlot.replaceChildren(
-				h('div', { class: 'banner error', role: 'alert', style: 'margin-bottom:1rem;' }, [
+				h('div', { class: 'banner error field-mb', role: 'alert' }, [
 					iconEl('alert', 'icon'),
 					h('span', { text: 'Please check the "I\'m not a robot" box to verify Proof-of-Work.' }),
 				]),
@@ -1624,7 +1666,7 @@ export function renderLogin({ _ctx, onLogin } = {}) {
 		} catch (err) {
 			altchaWidget.reset();
 			errorSlot.replaceChildren(
-				h('div', { class: 'banner error', role: 'alert', style: 'margin-bottom:1rem;' }, [
+				h('div', { class: 'banner error field-mb', role: 'alert' }, [
 					iconEl('alert', 'icon'),
 					h('span', { text: err.message || 'Invalid username or password' }),
 				]),
