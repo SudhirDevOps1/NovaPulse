@@ -1,5 +1,6 @@
+import { api } from './api.js';
 import { icon } from './icons.js';
-import { h, fmt, statusPill, openDrawer } from './ui.js';
+import { h, fmt, statusPill, openDrawer, toast } from './ui.js';
 import { sparkline } from './charts.js';
 import { buildMonitorBody, emptyState } from './views.js';
 
@@ -12,27 +13,89 @@ const STATUS_FILTERS = [
 	['unknown', 'Unchecked'],
 ];
 
-function matches(monitor, search, filter) {
+const STATUS_RANK = { down: 0, degraded: 1, unknown: 2, up: 3, paused: 4 };
+
+let activeTag = 'all';
+let sortKey = 'status';
+let sortDir = 'asc';
+const selectedIds = new Set();
+
+function matches(monitor, search, filter, tag) {
 	const status = !monitor.enabled ? 'paused' : monitor.status;
 	if (filter !== 'all' && status !== filter) return false;
+	if (tag !== 'all' && !(monitor.tags || []).includes(tag)) return false;
 	if (!search) return true;
 	const needle = search.toLowerCase();
 	return (
 		monitor.name.toLowerCase().includes(needle) ||
 		monitor.url.toLowerCase().includes(needle) ||
-		(monitor.tags || []).some((tag) => tag.toLowerCase().includes(needle))
+		(monitor.tags || []).some((t) => t.toLowerCase().includes(needle))
 	);
+}
+
+function compareMonitors(a, b) {
+	const dir = sortDir === 'asc' ? 1 : -1;
+	if (sortKey === 'ms') {
+		const av = a.lastCheck?.ms ?? Number.POSITIVE_INFINITY;
+		const bv = b.lastCheck?.ms ?? Number.POSITIVE_INFINITY;
+		return (av - bv) * dir || a.name.localeCompare(b.name);
+	}
+	if (sortKey === 'uptime') {
+		const av = a.uptime24h ?? -1;
+		const bv = b.uptime24h ?? -1;
+		return (av - bv) * dir || a.name.localeCompare(b.name);
+	}
+	if (sortKey === 'checked') {
+		const av = a.lastCheck?.at ? Date.parse(a.lastCheck.at) : 0;
+		const bv = b.lastCheck?.at ? Date.parse(b.lastCheck.at) : 0;
+		return (av - bv) * dir || a.name.localeCompare(b.name);
+	}
+	const as = !a.enabled ? 'paused' : a.status;
+	const bs = !b.enabled ? 'paused' : b.status;
+	return ((STATUS_RANK[as] ?? 5) - (STATUS_RANK[bs] ?? 5)) * dir || a.name.localeCompare(b.name);
+}
+
+function toggleSort(key, ctx) {
+	if (sortKey === key) {
+		sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+	} else {
+		sortKey = key;
+		sortDir = key === 'uptime' || key === 'checked' ? 'desc' : 'asc';
+	}
+	ctx.render();
+}
+
+function sortHeader(label, key, ctx) {
+	const active = sortKey === key;
+	const arrow = active ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
+	return h('button', {
+		class: 'sort-btn',
+		type: 'button',
+		'aria-label': `Sort by ${label}`,
+		onclick: () => toggleSort(key, ctx),
+	}, [`${label}${arrow}`]);
 }
 
 export function renderMonitorList({ monitors, ctx }) {
 	const { search = '', statusFilter = 'all' } = ctx.state;
 
-	const visible = monitors.filter((m) => matches(m, search, statusFilter));
+	// Prune stale selections after deletions
+	const liveIds = new Set(monitors.map((m) => m.id));
+	for (const id of [...selectedIds]) {
+		if (!liveIds.has(id)) selectedIds.delete(id);
+	}
+
+	const allTags = [...new Set(monitors.flatMap((m) => m.tags || []))].sort();
+	if (activeTag !== 'all' && !allTags.includes(activeTag)) activeTag = 'all';
+
+	const visible = monitors
+		.filter((m) => matches(m, search, statusFilter, activeTag))
+		.sort(compareMonitors);
 
 	const searchInput = h('input', {
 		class: 'input',
 		type: 'search',
-		placeholder: 'Search name or URL…  (press /)',
+		placeholder: 'Search name, URL, or tag…  (press /)',
 		value: search,
 		'aria-label': 'Search monitors',
 		oninput: (event) => ctx.setSearch(event.target.value),
@@ -70,8 +133,70 @@ export function renderMonitorList({ monitors, ctx }) {
 		h('span', { class: 'muted', text: `${visible.length} shown` }),
 	]);
 
+	const tagBar = allTags.length
+		? h(
+				'div',
+				{ class: 'tag-bar', role: 'group', 'aria-label': 'Filter by tag' },
+				[
+					h('span', { class: 'muted text-xs', text: 'Tags:' }),
+					h('button', {
+						class: 'chip chip-sm',
+						'aria-pressed': String(activeTag === 'all'),
+						onclick: () => {
+							activeTag = 'all';
+							ctx.render();
+						},
+					}, ['All tags']),
+					...allTags.map((tag) =>
+						h('button', {
+							class: 'chip chip-sm',
+							'aria-pressed': String(activeTag === tag),
+							onclick: () => {
+								activeTag = activeTag === tag ? 'all' : tag;
+								ctx.render();
+							},
+						}, [`#${tag}`]),
+					),
+				],
+			)
+		: null;
+
+	const runBulk = async (action) => {
+		const ids = [...selectedIds];
+		if (!ids.length) return;
+		try {
+			const res = await api.bulkMonitors(ids, action);
+			selectedIds.clear();
+			toast(`Bulk ${action}: ${res.count} monitor${res.count === 1 ? '' : 's'}`, { type: 'success' });
+			await ctx.refresh({ silent: true });
+		} catch (err) {
+			toast('Bulk action failed', { type: 'error', description: err.message });
+		}
+	};
+
+	const bulkBar =
+		!ctx.readOnly && selectedIds.size > 0
+			? h('div', { class: 'bulk-bar', role: 'region', 'aria-label': 'Bulk monitor actions' }, [
+					h('span', { class: 'text-xs', text: `${selectedIds.size} selected` }),
+					h('div', { class: 'bulk-bar-actions' }, [
+						h('button', { class: 'btn btn-xs', type: 'button', text: 'Check now', onclick: () => runBulk('check') }),
+						h('button', { class: 'btn btn-xs', type: 'button', text: 'Pause', onclick: () => runBulk('pause') }),
+						h('button', { class: 'btn btn-xs', type: 'button', text: 'Resume', onclick: () => runBulk('resume') }),
+						h('button', {
+							class: 'btn btn-xs btn-ghost',
+							type: 'button',
+							text: 'Clear',
+							onclick: () => {
+								selectedIds.clear();
+								ctx.render();
+							},
+						}),
+					]),
+				])
+			: null;
+
 	if (!monitors.length) {
-		return h('div', {}, [
+		return h('div', { class: 'stack' }, [
 			toolbar,
 			h('div', { class: 'card' }, [
 				emptyState({
@@ -90,17 +215,19 @@ export function renderMonitorList({ monitors, ctx }) {
 	}
 
 	if (!visible.length) {
-		return h('div', {}, [
+		return h('div', { class: 'stack' }, [
 			toolbar,
+			tagBar,
 			h('div', { class: 'card' }, [
 				emptyState({
 					glyph: 'search',
 					title: 'No matches',
-					message: 'Try a different search term or clear the status filter.',
+					message: 'Try a different search term or clear the status/tag filter.',
 					action: h('button', {
 						class: 'btn',
 						text: 'Clear filters',
 						onclick: () => {
+							activeTag = 'all';
 							ctx.setSearch('');
 							ctx.setStatusFilter('all');
 						},
@@ -110,23 +237,46 @@ export function renderMonitorList({ monitors, ctx }) {
 		]);
 	}
 
+	const allVisibleSelected = visible.length > 0 && visible.every((m) => selectedIds.has(m.id));
 	const body = h('tbody', {}, visible.map((monitor) => monitorRow(monitor, ctx)));
 	const table = h('table', { class: 'rows' }, [
 		h('thead', {}, [
 			h('tr', {}, [
-				h('th', { text: 'Status' }),
+				!ctx.readOnly
+					? h('th', { class: 'hide-sm' }, [
+							h('input', {
+								type: 'checkbox',
+								checked: allVisibleSelected,
+								'aria-label': 'Select all visible monitors',
+								onchange: (event) => {
+									if (event.target.checked) {
+										visible.forEach((m) => selectedIds.add(m.id));
+									} else {
+										visible.forEach((m) => selectedIds.delete(m.id));
+									}
+									ctx.render();
+								},
+							}),
+						])
+					: null,
+				h('th', {}, [sortHeader('Status', 'status', ctx)]),
 				h('th', { text: 'Monitor' }),
 				h('th', { class: 'col-spark hide-sm', text: 'Recent checks' }),
-				h('th', { class: 'num hide-sm', text: 'Response' }),
-				h('th', { class: 'num hide-sm', text: 'Uptime 24h' }),
-				h('th', { class: 'hide-sm', text: 'Last check' }),
+				h('th', { class: 'num hide-sm' }, [sortHeader('Response', 'ms', ctx)]),
+				h('th', { class: 'num hide-sm' }, [sortHeader('Uptime 24h', 'uptime', ctx)]),
+				h('th', { class: 'hide-sm' }, [sortHeader('Last check', 'checked', ctx)]),
 				h('th', { class: 'col-actions', text: 'Actions' }),
 			]),
 		]),
 		body,
 	]);
 
-	return h('div', {}, [toolbar, h('div', { class: 'card table-wrap' }, [table])]);
+	return h('div', { class: 'stack' }, [
+		toolbar,
+		tagBar,
+		bulkBar,
+		h('div', { class: 'card table-wrap' }, [table]),
+	]);
 }
 
 function monitorRow(monitor, ctx) {
@@ -140,18 +290,36 @@ function monitorRow(monitor, ctx) {
 			role: 'button',
 			'aria-label': `Open ${monitor.name}`,
 			onclick: (event) => {
-				if (event.target.closest('button, a')) return;
+				if (event.target.closest('button, a, input')) return;
 				ctx.openMonitor(monitor);
 			},
 			onkeydown: (event) => {
-				if (event.key === 'Enter') ctx.openMonitor(monitor);
+				if (event.target.closest('button, a, input')) return;
+				if (event.key === 'Enter' || event.key === ' ') {
+					event.preventDefault();
+					ctx.openMonitor(monitor);
+				}
 			},
 		},
 		[
+			!ctx.readOnly
+				? h('td', { class: 'hide-sm' }, [
+						h('input', {
+							type: 'checkbox',
+							checked: selectedIds.has(monitor.id),
+							'aria-label': `Select ${monitor.name}`,
+							onchange: (event) => {
+								if (event.target.checked) selectedIds.add(monitor.id);
+								else selectedIds.delete(monitor.id);
+								ctx.render();
+							},
+						}),
+					])
+				: null,
 			h('td', {}, [statusPill(status)]),
 			h('td', {}, [
 				h('div', { class: 'name-cell' }, [
-					h('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
+					h('div', { class: 'name-title-row' }, [
 						h('b', { text: monitor.name }),
 						monitor.type === 'push'
 							? h('span', { class: 'chip chip-sm text-xs', text: 'push' })

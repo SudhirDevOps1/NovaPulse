@@ -1,6 +1,19 @@
 /* Pure-SVG chart builders. Markup only — no inline style attributes (CSP-safe). */
 
 const W = 600;
+const SVG_CACHE_MAX = 120;
+const svgCache = new Map();
+
+function cachedSvg(key, build) {
+	if (svgCache.has(key)) return svgCache.get(key);
+	const out = build();
+	if (svgCache.size >= SVG_CACHE_MAX) {
+		const oldest = svgCache.keys().next().value;
+		if (oldest !== undefined) svgCache.delete(oldest);
+	}
+	svgCache.set(key, out);
+	return out;
+}
 
 function niceCeil(value) {
 	if (value <= 0) return 10;
@@ -21,29 +34,32 @@ function esc(value) {
 /** Last N checks as a compact bar strip. */
 export function sparkline(history, { bars = 40, height = 30 } = {}) {
 	const items = history.slice(-bars);
-	const viewBox = `0 0 240 ${height}`;
-	if (!items.length) {
-		return `<svg class="spark" viewBox="${viewBox}" preserveAspectRatio="none" role="img" aria-label="No checks yet"><rect x="0" y="${
-			height / 2 - 1
-		}" width="240" height="2" class="none" rx="1"/></svg>`;
-	}
+	const key = `spark:${bars}:${height}:${items.map((e) => `${e.at}|${e.ok ? 1 : 0}|${e.ms}`).join(',')}`;
+	return cachedSvg(key, () => {
+		const viewBox = `0 0 240 ${height}`;
+		if (!items.length) {
+			return `<svg class="spark" viewBox="${viewBox}" preserveAspectRatio="none" role="img" aria-label="No checks yet"><rect x="0" y="${
+				height / 2 - 1
+			}" width="240" height="2" class="none" rx="1"/></svg>`;
+		}
 
-	const gap = 1.5;
-	const barWidth = (240 - gap * (items.length - 1)) / items.length;
-	const rects = items
-		.map((entry, index) => {
-			const x = index * (barWidth + gap);
-			const cls = entry.ok ? 'up' : 'bad';
-			const h = Math.max(3, Math.min(height, (entry.ok ? 0.45 : 1) * height + (entry.ok ? Math.min(10, entry.ms / 40) : 0)));
-			const y = height - h;
-			const title = `${hourLabel(entry.at)} · ${entry.ok ? 'up' : 'down'} · ${entry.ms}ms`;
-			return `<rect class="${cls}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${barWidth.toFixed(
-				2,
-			)}" height="${h.toFixed(2)}" rx="1.5"><title>${esc(title)}</title></rect>`;
-		})
-		.join('');
+		const gap = 1.5;
+		const barWidth = (240 - gap * (items.length - 1)) / items.length;
+		const rects = items
+			.map((entry, index) => {
+				const x = index * (barWidth + gap);
+				const cls = entry.ok ? 'up' : 'bad';
+				const h = Math.max(3, Math.min(height, (entry.ok ? 0.45 : 1) * height + (entry.ok ? Math.min(10, entry.ms / 40) : 0)));
+				const y = height - h;
+				const title = `${hourLabel(entry.at)} · ${entry.ok ? 'up' : 'down'} · ${entry.ms}ms`;
+				return `<rect class="${cls}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${barWidth.toFixed(
+					2,
+				)}" height="${h.toFixed(2)}" rx="1.5"><title>${esc(title)}</title></rect>`;
+			})
+			.join('');
 
-	return `<svg class="spark" viewBox="${viewBox}" preserveAspectRatio="none" role="img" aria-label="Recent checks">${rects}</svg>`;
+		return `<svg class="spark" viewBox="${viewBox}" preserveAspectRatio="none" role="img" aria-label="Recent checks">${rects}</svg>`;
+	});
 }
 
 /** Response-time line chart over the monitor's history. */

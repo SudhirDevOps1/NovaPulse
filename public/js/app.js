@@ -39,6 +39,8 @@ let activeDrawer = null;
 let closingDrawer = false;
 let lastRenderedRoute = null;
 let routeEnterTimer = null;
+let sseConnected = false;
+let sseRefreshTimer = null;
 
 /* ---------------- motion ---------------- */
 
@@ -219,6 +221,7 @@ function startPolling() {
 	stopPolling();
 	if (state.route === 'login' || (state.auth?.authRequired && !state.auth?.authenticated)) return;
 	if (!state.pollMs) return;
+	const interval = sseConnected ? Math.max(state.pollMs, 30_000) : state.pollMs;
 	pollTimer = setInterval(() => {
 		if (document.hidden) return;
 		if (polling) return;
@@ -244,7 +247,7 @@ function startPolling() {
 			.finally(() => {
 				polling = false;
 			});
-	}, state.pollMs);
+	}, interval);
 }
 
 function setPoll(ms) {
@@ -361,7 +364,7 @@ function clearSelected() {
 		activeDrawer = null;
 		setTimeout(() => {
 			closingDrawer = false;
-		}, 50);
+		}, 260);
 	}
 }
 
@@ -553,6 +556,7 @@ function emptyStats() {
 }
 
 function updateLastUpdatedTick() {
+	if (document.hidden) return;
 	const el = document.getElementById('last-updated');
 	if (!el) return;
 	el.textContent = state.lastUpdated
@@ -874,6 +878,9 @@ function wireChrome() {
 let activeSse = null;
 
 function closeSse() {
+	sseConnected = false;
+	clearTimeout(sseRefreshTimer);
+	sseRefreshTimer = null;
 	if (activeSse) {
 		try {
 			activeSse.close();
@@ -893,11 +900,23 @@ function connectSse() {
 	closeSse();
 	try {
 		activeSse = new EventSource('/api/stream');
+		activeSse.addEventListener('open', () => {
+			if (!sseConnected) {
+				sseConnected = true;
+				startPolling();
+			}
+		});
 		activeSse.addEventListener('check', () => {
-			refresh({ silent: true });
+			clearTimeout(sseRefreshTimer);
+			sseRefreshTimer = setTimeout(() => {
+				if (!document.hidden) refresh({ silent: true });
+			}, 350);
 		});
 		activeSse.addEventListener('error', () => {
-			// Browser reconnects automatically
+			if (sseConnected && activeSse?.readyState !== EventSource.OPEN) {
+				sseConnected = false;
+				startPolling();
+			}
 		});
 	} catch {
 		// EventSource not supported or blocked

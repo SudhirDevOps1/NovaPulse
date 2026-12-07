@@ -122,7 +122,15 @@ export const api = {
 			: request('/api/settings/test', { method: 'POST', body: JSON.stringify({ channel }) }),
 	health: () => (isStatic ? snapshot().then((s) => s.health) : request('/api/health')),
 	stats: () => (isStatic ? snapshot().then((s) => s.stats) : request('/api/stats')),
-	monitors: () => (isStatic ? snapshot().then((s) => s.monitors) : request('/api/monitors')),
+	monitors: (tag) => {
+		if (isStatic) {
+			return snapshot().then((s) =>
+				tag ? s.monitors.filter((m) => Array.isArray(m.tags) && m.tags.includes(tag)) : s.monitors,
+			);
+		}
+		const qs = tag ? `?tag=${encodeURIComponent(tag)}` : '';
+		return request(`/api/monitors${qs}`);
+	},
 	monitor: (id) =>
 		isStatic
 			? snapshot().then((s) => s.monitors.find((m) => m.id === id) ?? null)
@@ -146,6 +154,13 @@ export const api = {
 		isStatic
 			? readOnly()
 			: request(`/api/monitors/${encodeURIComponent(id)}/check`, { method: 'POST' }),
+	bulkMonitors: (ids, action) =>
+		isStatic
+			? readOnly()
+			: request('/api/monitors/bulk', {
+					method: 'POST',
+					body: JSON.stringify({ ids, action }),
+				}),
 	incidents: (params = {}) => {
 		if (isStatic) return snapshot().then((s) => filterIncidents(s.incidents || [], params));
 		const query = new URLSearchParams();
@@ -171,7 +186,7 @@ export const api = {
 			? readOnly()
 			: request('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
 	/** Fleet summary for a range: {range, checks, uptime, avgMs, p50/p95/p99Ms, series, days, sla} */
-	analytics: (range = '24h') => {
+	analytics: (range = '24h', tag) => {
 		if (isStatic) {
 			return memoFile('./data/analytics.json').then((data) => ({
 				...(data.ranges?.[range] || data.ranges?.['24h'] || { range: 24, series: [] }),
@@ -179,7 +194,9 @@ export const api = {
 				sla: data.sla || null,
 			}));
 		}
-		return request(`/api/analytics?range=${encodeURIComponent(range)}`);
+		const query = new URLSearchParams({ range });
+		if (tag) query.set('tag', tag);
+		return request(`/api/analytics?${query}`);
 	},
 	/** Per-monitor analytics: summary + histogram + 30-day buckets + SLA report. */
 	monitorAnalytics: (id, range = '24h') => {
