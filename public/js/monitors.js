@@ -8,12 +8,13 @@ const STATUS_FILTERS = [
 	['all', 'All'],
 	['down', 'Down'],
 	['degraded', 'Slow'],
+	['maintenance', 'Maintenance'],
 	['up', 'Up'],
 	['paused', 'Paused'],
 	['unknown', 'Unchecked'],
 ];
 
-const STATUS_RANK = { down: 0, degraded: 1, unknown: 2, up: 3, paused: 4 };
+const STATUS_RANK = { down: 0, degraded: 1, maintenance: 2, unknown: 3, up: 4, paused: 5 };
 
 let activeTag = 'all';
 let sortKey = 'status';
