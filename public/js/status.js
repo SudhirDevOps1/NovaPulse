@@ -134,7 +134,7 @@ function serviceRow(service) {
 	const dayLegend = h('div', { class: 'daycells-legend' }, [
 		h('span', { class: 'text-xs text-muted', text: '30 days ago' }),
 		h('span', { class: 'daycells-divider' }),
-		h('span', { class: 'text-xs text-muted', text: `Today (${service.uptime24h !== null && service.uptime24h !== undefined ? `${service.uptime24h}%` : '100%'})` }),
+		h('span', { class: 'text-xs text-muted', text: `Today (${service.uptime24h !== null && service.uptime24h !== undefined ? `${service.uptime24h}%` : '—'})` }),
 	]);
 
 	return h('div', { class: 'status-row' }, [
@@ -259,7 +259,9 @@ function render(data) {
 	const incidents = data.incidents || [];
 	const kpiStreak = document.getElementById('kpi-streak');
 	if (kpiStreak) {
-		if (!incidents.some((inc) => inc.type === 'down')) {
+		if (!services.length) {
+			kpiStreak.textContent = '—';
+		} else if (!incidents.some((inc) => inc.type === 'down')) {
 			kpiStreak.textContent = '30 Days';
 		} else {
 			kpiStreak.textContent = 'Active Recovery';

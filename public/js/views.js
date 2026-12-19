@@ -435,6 +435,7 @@ export function renderIncidents({ incidents, ctx }) {
 		'aria-label': 'Search incidents',
 		oninput: (event) => {
 			incidentQuery = event.target.value;
+			ctx.setSearchFocus?.();
 			ctx.render();
 		},
 	});
@@ -1130,7 +1131,7 @@ export function openMonitorForm({ monitor, onSubmit }) {
 	cancelBtn.addEventListener('click', modal.close);
 
 	function parseHeaders(text) {
-		const headers = {};
+		const headers = Object.create(null);
 		const lines = String(text || '')
 			.split('\n')
 			.map((line) => line.trim())
@@ -1141,6 +1142,9 @@ export function openMonitorForm({ monitor, onSubmit }) {
 			const key = line.slice(0, idx).trim();
 			const value = line.slice(idx + 1).trim();
 			if (!key || !value) return { error: `Not a "Name: value" line: ${line.slice(0, 40)}` };
+			if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+				return { error: `Reserved header name: ${key}` };
+			}
 			if (Object.keys(headers).length >= 10) return { error: 'At most 10 headers.' };
 			headers[key] = value;
 		}

@@ -375,6 +375,7 @@ const ctx = {
 		return state;
 	},
 	readOnly: isStatic,
+	render,
 	refresh,
 	check: checkMonitor,
 	toggle: toggleMonitor,
@@ -401,6 +402,9 @@ const ctx = {
 	setIncidentFilter(value) {
 		state.incidentFilter = value;
 		render();
+	},
+	setSearchFocus() {
+		state.restoreSearchFocus = true;
 	},
 	setTheme,
 	setPoll,
