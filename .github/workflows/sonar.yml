@@ -92,7 +92,7 @@ jobs:
 
       - name: SonarQube Scan
         if: steps.config.outputs.configured == 'true'
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         with:
           projectBaseDir: .
         env:
